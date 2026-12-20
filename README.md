@@ -7,20 +7,124 @@ This first version contains two separate Windows x64 applications. Both use C++1
 
 The panels start empty. The two right panels share a width. Divider settings last until the editor closes. The game and editor can run at the same time.
 
-## Build on Windows 11
+## Build and run on Windows 11 x64
 
-Install Visual Studio 2022 or its Build Tools with **Desktop development with C++**, a Windows SDK and **C++ CMake tools for Windows**. The project includes the SDL3 development files needed for an offline build.
+Use **Visual Studio 2026** for the compiler and Windows SDK. The steps below use **Visual Studio Code** as the editor. The repository includes SDL3, so no separate SDL installation is needed.
 
-Double-click **build.bat** in the extracted project folder. Open **build\\bin\\Release** to run either application. Keep **SDL3.dll** beside the executables.
+### 1. Install the tools
 
-For a Visual Studio solution, these commands also work from the project root with CMake 3.21 or newer on PATH.
+- In Visual Studio Installer, install **Visual Studio 2026** or **Build Tools 2026**. Select **Desktop development with C++**, including MSVC x64/x86 build tools and a Windows SDK.
+- Install [Git for Windows](https://git-scm.com/downloads/win) and [CMake](https://cmake.org/download/) using the Windows x64 installer. Add CMake to PATH. The [Visual Studio 2026 generator](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2018%202026.html) requires **CMake 4.2 or newer**.
+- Install [VS Code](https://code.visualstudio.com/) and Microsoft's [C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) and [CMake Tools](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cmake-tools) extensions.
+
+Open a new PowerShell terminal and check which CMake installation it uses.
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --parallel
+where.exe cmake
+cmake --version
 ```
 
-For Ninja, run the following from an x64 Native Tools Command Prompt. Use a separate build directory when changing generators.
+The included [build tasks](.vscode/tasks.json) use `C:\Program Files\CMake\bin\cmake.exe`. If MSYS2 appears first and reports an older version, move `C:\Program Files\CMake\bin` above `C:\msys64\mingw64\bin` in your Windows PATH, then restart VS Code. To change only the current terminal session, run the following command.
+
+```powershell
+$env:Path = "C:\Program Files\CMake\bin;$env:Path"
+```
+
+### 2. Open the project
+
+For a fresh checkout, run these commands from the directory where you want to keep Tykal.
+
+```powershell
+git clone https://github.com/Luchador/Tykal.git
+cd Tykal
+code .
+```
+
+If you already have a checkout, use **File → Open Folder** in VS Code and select the directory containing `CMakeLists.txt`. Run all remaining commands from that directory.
+
+### 3. Configure VS Code
+
+Press **Ctrl+Shift+P** and choose **Preferences: Open Workspace Settings (JSON)**. Add these settings to the existing JSON object. Git ignores `.vscode/settings.json`, so each checkout can have its own local settings.
+
+```json
+{
+    "cmake.cmakePath": "C:/Program Files/CMake/bin/cmake.exe",
+    "cmake.generator": "Visual Studio 18 2026",
+    "cmake.platform": "x64",
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.configureOnOpen": true
+}
+```
+
+If you installed CMake elsewhere, update both `cmake.cmakePath` and the two build commands in `.vscode/tasks.json`.
+
+Run these commands from the Command Palette (**Ctrl+Shift+P**) in order.
+
+1. **CMake: Select a Kit** — choose the Visual Studio 2026 **amd64** or **x64** kit. If it is missing, run **CMake: Scan for Kits** first.
+2. **CMake: Select Variant** — choose **Debug**.
+3. **CMake: Configure** — wait for generation to finish. If the build directory was configured with another generator or compiler, use **CMake: Delete Cache and Reconfigure** instead.
+4. **CMake: Set Build Target** — choose **ALL_BUILD** or **all**.
+5. **CMake: Build** — build the game and editor.
+
+The first build creates `Tykal.exe`, `TykalEditor.exe` and `SDL3.dll` in `build\bin\Debug`. Keep the DLL beside both executables.
+
+### 4. Build and launch from VS Code
+
+Run **Tasks: Run Task** from the Command Palette, then choose **Run Tykal Editor** or **Run Tykal**. Each task builds its own target in **Debug** before launching it, regardless of the variant selected in CMake Tools.
+
+| Shortcut | Task | Executable |
+| --- | --- | --- |
+| **F5** | Run Tykal Editor | `TykalEditor.exe` |
+| **F6** | Run Tykal | `Tykal.exe` |
+
+To enable these shortcuts, open **Preferences: Open Keyboard Shortcuts (JSON)** from the Command Palette. Paste the following array into an empty file, or append the two objects inside the existing array. These [keyboard shortcuts](https://code.visualstudio.com/docs/editor/tasks#_binding-keyboard-shortcuts-to-tasks) are stored in your VS Code user profile.
+
+```json
+[
+    {
+        "key": "f5",
+        "command": "workbench.action.tasks.runTask",
+        "args": "Run Tykal Editor",
+        "when": "resourcePath =~ /[\\\\\\/]Tykal[\\\\\\/]/i && !inDebugMode"
+    },
+    {
+        "key": "f6",
+        "command": "workbench.action.tasks.runTask",
+        "args": "Run Tykal",
+        "when": "resourcePath =~ /[\\\\\\/]Tykal[\\\\\\/]/i && !inDebugMode"
+    }
+]
+```
+
+Save the file, then open a source file such as `src/editor/main.cpp` and press **F5** or **F6**. The bindings apply when the active file is under a folder named `Tykal` and no debugging session is active. If you renamed the checkout, change `Tykal` in both `when` expressions to match the folder name.
+
+Both tasks launch without attaching a debugger. To use breakpoints, choose **CMake: Set Launch/Debug Target**, select `TykalEditor` or `Tykal`, then run **CMake: Debug**. Close the running copy of an application before rebuilding it so Windows can replace its executable.
+
+## PowerShell quick reference
+
+These commands also work independently of VS Code. Configure once per checkout, then repeat the build and launch commands as needed.
+
+```powershell
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
+cmake --build build --config Debug --parallel
+
+# Launch either application or both
+Start-Process .\build\bin\Debug\TykalEditor.exe
+Start-Process .\build\bin\Debug\Tykal.exe
+```
+
+To build a single target, use one of the following commands.
+
+```powershell
+cmake --build build --config Debug --target TykalEditor --parallel
+cmake --build build --config Debug --target Tykal --parallel
+```
+
+For an optimized build, run `cmake --build build --config Release --parallel` or double-click `build.bat` after configuring the project. The executables and SDL3 runtime go into `build\bin\Release`.
+
+### Optional Ninja build
+
+Run these commands in an x64 Native Tools Command Prompt with Ninja on PATH. A separate build directory keeps Ninja's cache independent of the Visual Studio build.
 
 ```bat
 cmake -S . -B build-ninja -G Ninja -DCMAKE_BUILD_TYPE=Release
