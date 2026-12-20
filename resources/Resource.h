@@ -1,0 +1,3 @@
+#define IDI_TYKAL 101
+#define IDR_EDITOR_MENU 102
+#define IDM_FILE_CLOSE 40001

@@ -1,0 +1,380 @@
+#include "Layout.h"
+#include "Resource.h"
+#include "common/Viewport.h"
+
+#include <windows.h>
+#include <windowsx.h>
+#include <commctrl.h>
+#include <uxtheme.h>
+
+#include <algorithm>
+#include <SDL3/SDL_main.h>
+
+namespace
+{
+using namespace editor;
+
+constexpr wchar_t editorClass[] = L"TykalEditor";
+constexpr wchar_t viewportClass[] = L"TykalViewport";
+constexpr wchar_t title[] = L"Tykal Editor";
+
+struct Panel
+{
+    HWND heading = nullptr;
+    HWND body = nullptr;
+
+    bool create(HWND parent, const wchar_t* label, const wchar_t* control, DWORD style, int id)
+    {
+        HINSTANCE instance = GetModuleHandleW(nullptr);
+        constexpr DWORD child = WS_CHILD | WS_VISIBLE;
+        heading = CreateWindowExW(0, WC_STATICW, label, child | SS_OWNERDRAW,
+                                  0, 0, 0, 0, parent, nullptr, instance, nullptr);
+        body = CreateWindowExW(0, control, label, child | WS_TABSTOP | style,
+                               0, 0, 0, 0, parent, reinterpret_cast<HMENU>(INT_PTR(id)), instance, nullptr);
+        if (!heading || !body) {
+            return false;
+        }
+        SetWindowTheme(body, L"Explorer", nullptr);
+        return true;
+    }
+
+    void place(int x, int y, int width, int height, int headerHeight) const
+    {
+        const int header = std::min(height, headerHeight);
+        MoveWindow(heading, x, y, width, header, TRUE);
+        MoveWindow(body, x, y + header, width, height - header, TRUE);
+    }
+};
+
+struct Editor
+{
+    HWND frame = nullptr;
+    HWND viewport = nullptr;
+    SDL_Window* view = nullptr;
+    Panel browser;
+    Panel outliner;
+    Panel properties;
+    HFONT headingFont = nullptr;
+    int dpi = 96;
+    PanelSizes sizes;
+    Layout layout{};
+    Divider active = Divider::None;
+    POINT dragOrigin{};
+    Layout dragLayout{};
+
+    void updateDpi(int newDpi)
+    {
+        dpi = newDpi;
+        NONCLIENTMETRICSW metrics{};
+        metrics.cbSize = sizeof(metrics);
+        if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi)) {
+            metrics.lfMessageFont.lfWeight = FW_SEMIBOLD;
+            HFONT font = CreateFontIndirectW(&metrics.lfMessageFont);
+            if (font) {
+                if (headingFont) {
+                    DeleteObject(headingFont);
+                }
+                headingFont = font;
+            }
+        }
+    }
+
+    void arrange()
+    {
+        RECT area{};
+        GetClientRect(frame, &area);
+        if (!viewport || !area.right || !area.bottom) {
+            return;
+        }
+
+        layout = computeLayout(area.right, area.bottom, dpi, sizes);
+        const int header = pixels(33, dpi);
+        const int right = layout.rightX();
+        const int bottom = layout.propertiesY();
+        browser.place(0, 0, layout.leftWidth, layout.height, header);
+        outliner.place(right, 0, layout.rightWidth, layout.outlinerHeight, header);
+        properties.place(right, bottom, layout.rightWidth, layout.height - bottom, header);
+        MoveWindow(viewport, layout.viewportX(), 0, layout.viewportWidth(), layout.height, TRUE);
+        InvalidateRect(frame, nullptr, FALSE);
+    }
+
+    bool createChildren()
+    {
+        updateDpi(GetDpiForWindow(frame));
+        if (!browser.create(frame, L"Content Browser", WC_LISTVIEWW, LVS_ICON | LVS_AUTOARRANGE, 1) ||
+            !outliner.create(frame, L"Scene Outliner", WC_TREEVIEWW, TVS_HASBUTTONS | TVS_LINESATROOT, 2) ||
+            !properties.create(frame, L"Properties", WC_LISTVIEWW, LVS_REPORT | LVS_NOCOLUMNHEADER, 3)) {
+            return SDL_SetError("Could not create the editor panels (Windows error %lu).", GetLastError());
+        }
+
+        viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE,
+                                   0, 0, 1, 1, frame, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!viewport) {
+            return SDL_SetError("Could not create the viewport (Windows error %lu).", GetLastError());
+        }
+        arrange();
+
+        // Win32 owns the child HWND. SDL only wraps it for rendering and input.
+        SDL_PropertiesID props = SDL_CreateProperties();
+        if (!props) {
+            return false;
+        }
+        if (SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, viewport)) {
+            view = SDL_CreateWindowWithProperties(props);
+        }
+        SDL_DestroyProperties(props);
+        return view != nullptr;
+    }
+
+    void dragTo(int x, int y)
+    {
+        const PanelSizes next = dragLayout.drag(active, x - dragOrigin.x, y - dragOrigin.y);
+        if (active == Divider::Horizontal) {
+            sizes.outlinerFraction = next.outlinerFraction;
+        } else {
+            sizes.left = next.left;
+            sizes.right = next.right;
+        }
+        arrange();
+    }
+
+    void paintHeading(const DRAWITEMSTRUCT& item) const
+    {
+        HDC dc = item.hDC;
+        const int saved = SaveDC(dc);
+        RECT rect = item.rcItem;
+        FillRect(dc, &rect, GetSysColorBrush(COLOR_BTNFACE));
+        RECT line = rect;
+        line.top = line.bottom - 1;
+        FillRect(dc, &line, GetSysColorBrush(COLOR_3DLIGHT));
+
+        wchar_t label[64]{};
+        GetWindowTextW(item.hwndItem, label, 64);
+        SelectObject(dc, headingFont ? headingFont : GetStockObject(DEFAULT_GUI_FONT));
+        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+        SetBkMode(dc, TRANSPARENT);
+        rect.left += pixels(12, dpi);
+        rect.right -= pixels(8, dpi);
+        DrawTextW(dc, label, -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        RestoreDC(dc, saved);
+    }
+
+    void paintDividers() const
+    {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(frame, &ps);
+        // WS_CLIPCHILDREN leaves only the three divider strips exposed.
+        FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
+        const int length = pixels(13, dpi);
+        const int half = layout.gap / 2;
+        const int middle = layout.height / 2;
+        const int x = layout.rightX() + layout.rightWidth / 2;
+        const int y = layout.outlinerHeight + half;
+        const int left = layout.leftWidth + half;
+        const int right = layout.rightX() - layout.gap + half;
+        const int thickness = pixels(2, dpi);
+        const RECT grips[] = {
+            {left - thickness / 2, middle - length, left + thickness / 2, middle + length},
+            {right - thickness / 2, middle - length, right + thickness / 2, middle + length},
+            {x - length, y - thickness / 2, x + length, y + thickness / 2}
+        };
+        for (const RECT& grip : grips) {
+            FillRect(dc, &grip, GetSysColorBrush(COLOR_3DSHADOW));
+        }
+        EndPaint(frame, &ps);
+    }
+
+    LRESULT handle(UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message) {
+        case WM_GETMINMAXINFO: {
+            auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+            info->ptMinTrackSize = {pixels(660, dpi), pixels(400, dpi)};
+            return 0;
+        }
+        case WM_DPICHANGED: {
+            if (GetCapture() == frame) {
+                ReleaseCapture();
+            }
+            updateDpi(HIWORD(wParam));
+            const RECT& rect = *reinterpret_cast<const RECT*>(lParam);
+            SetWindowPos(frame, nullptr, rect.left, rect.top, rect.right - rect.left,
+                         rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            arrange();
+            return 0;
+        }
+        case WM_SIZE:
+            if (wParam != SIZE_MINIMIZED) {
+                arrange();
+            }
+            return 0;
+        case WM_DRAWITEM:
+            if (reinterpret_cast<DRAWITEMSTRUCT*>(lParam)->CtlType == ODT_STATIC) {
+                paintHeading(*reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
+                return TRUE;
+            }
+            break;
+        case WM_PAINT:
+            paintDividers();
+            return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lParam) == HTCLIENT) {
+                POINT p;
+                GetCursorPos(&p);
+                ScreenToClient(frame, &p);
+                Divider d = active == Divider::None ? layout.hitTest(p.x, p.y) : active;
+                if (d != Divider::None) {
+                    SetCursor(LoadCursorW(nullptr, d == Divider::Horizontal ? IDC_SIZENS : IDC_SIZEWE));
+                    return TRUE;
+                }
+            }
+            break;
+        case WM_LBUTTONDOWN:
+            dragOrigin = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            active = layout.hitTest(dragOrigin.x, dragOrigin.y);
+            if (active != Divider::None) {
+                dragLayout = layout;
+                SetCapture(frame);
+            }
+            return 0;
+        case WM_MOUSEMOVE:
+            if (active != Divider::None && (wParam & MK_LBUTTON) && GetCapture() == frame) {
+                dragTo(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            if (active != Divider::None && GetCapture() == frame) {
+                dragTo(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+                ReleaseCapture();
+            }
+            return 0;
+        case WM_CANCELMODE:
+            if (GetCapture() == frame) {
+                ReleaseCapture();
+            }
+            active = Divider::None;
+            break;
+        case WM_CAPTURECHANGED:
+            active = Divider::None;
+            return 0;
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDM_FILE_CLOSE) {
+                SendMessageW(frame, WM_CLOSE, 0, 0);
+                return 0;
+            }
+            break;
+        case WM_DESTROY:
+            // Release SDL's subclass before Windows destroys the viewport child.
+            if (view) {
+                SDL_DestroyWindow(view);
+                view = nullptr;
+            }
+            if (headingFont) {
+                DeleteObject(headingFont);
+                headingFont = nullptr;
+            }
+            PostQuitMessage(0);
+            return 0;
+        }
+        return DefWindowProcW(frame, message, wParam, lParam);
+    }
+};
+
+LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    auto* editor = reinterpret_cast<Editor*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        editor = static_cast<Editor*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        editor->frame = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(editor));
+    }
+    return editor ? editor->handle(message, wParam, lParam) : DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+bool runEditor()
+{
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES};
+    WNDCLASSW frame{};
+    frame.hInstance = instance;
+    frame.lpfnWndProc = windowProc;
+    frame.lpszClassName = editorClass;
+    frame.lpszMenuName = MAKEINTRESOURCEW(IDR_EDITOR_MENU);
+    frame.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_TYKAL));
+    frame.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+
+    WNDCLASSW viewport{};
+    viewport.hInstance = instance;
+    viewport.lpfnWndProc = DefWindowProcW;
+    viewport.lpszClassName = viewportClass;
+    viewport.hCursor = frame.hCursor;
+    viewport.style = CS_OWNDC;
+
+    if (!InitCommonControlsEx(&controls) || !RegisterClassW(&frame) || !RegisterClassW(&viewport)) {
+        return SDL_SetError("Could not register the editor controls (Windows error %lu).", GetLastError());
+    }
+
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    Editor editor;
+    editor.dpi = GetDpiForSystem();
+    const int width = std::min<int>(pixels(1440, editor.dpi), (work.right - work.left) * 9 / 10);
+    const int height = std::min<int>(pixels(900, editor.dpi), (work.bottom - work.top) * 9 / 10);
+    HWND hwnd = CreateWindowExW(0, editorClass, title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                                (work.left + work.right - width) / 2, (work.top + work.bottom - height) / 2,
+                                width, height, nullptr, nullptr, instance, &editor);
+    if (!hwnd) {
+        return SDL_SetError("Could not open the editor (Windows error %lu).", GetLastError());
+    }
+
+    if (!editor.createChildren()) {
+        DestroyWindow(hwnd);
+        return false;
+    }
+
+    ShowWindow(hwnd, SW_SHOW);
+    UpdateWindow(hwnd);
+    if (!tykal::drawViewport(editor.view)) {
+        DestroyWindow(hwnd);
+        return false;
+    }
+
+    MSG msg{};
+    int status;
+    while ((status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+
+        SDL_Event event;
+        bool redraw = false;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            redraw = redraw || tykal::needsRedraw(event);
+        }
+        if (redraw && editor.view && !IsIconic(hwnd) && !tykal::drawViewport(editor.view)) {
+            DestroyWindow(hwnd);
+            return false;
+        }
+    }
+    if (status == -1) {
+        DestroyWindow(hwnd);
+        return SDL_SetError("Could not read the Windows message queue.");
+    }
+    return true;
+}
+}
+
+int main(int, char**)
+{
+    SDL_SetAppMetadata("Tykal Editor", "0.1.0", "com.tykal.editor");
+    // GetMessage drives the native menu, panel controls and the wrapped child.
+    SDL_SetHint(SDL_HINT_WINDOWS_ENABLE_MESSAGELOOP, "0");
+    const bool success = SDL_Init(SDL_INIT_VIDEO) && runEditor();
+    if (!success) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tykal Editor", SDL_GetError(), nullptr);
+    }
+    SDL_Quit();
+    return success ? 0 : 1;
+}

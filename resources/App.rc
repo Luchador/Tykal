@@ -1,0 +1,5 @@
+#include <windows.h>
+#include "Resource.h"
+
+IDI_TYKAL ICON "Tykal.ico"
+1 RT_MANIFEST "App.manifest"

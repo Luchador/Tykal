@@ -1,0 +1,10 @@
+#include <windows.h>
+#include "Resource.h"
+
+IDR_EDITOR_MENU MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Close", IDM_FILE_CLOSE
+    END
+END
