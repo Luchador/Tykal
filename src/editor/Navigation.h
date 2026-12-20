@@ -1,0 +1,31 @@
+#pragma once
+
+#include "Camera.h"
+#include <windows.h>
+
+namespace editor
+{
+class Navigation
+{
+public:
+    Camera camera;
+    bool dirty = false;
+
+    bool attach(HWND viewport);
+    void detach();
+    void cancel();
+
+private:
+    HWND window = nullptr;
+    bool looking = false;
+    POINT savedCursor{};
+    POINT center{};
+    UINT_PTR timer = 0;
+    unsigned long long previousTick = 0;
+
+    void startTimer();
+    void tick();
+    void endLook();
+    static LRESULT CALLBACK process(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+};
+}

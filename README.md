@@ -7,6 +7,23 @@ This first version contains two separate Windows x64 applications. Both use C++1
 
 The panels start empty. The two right panels share a width. Divider settings last until the editor closes. The game and editor can run at the same time.
 
+## Editor viewport
+
+The camera starts facing the world origin. Three lines extend **0.5 metres** from the origin along positive X (red), Y (green) and Z (blue). Y is up. The lines stay in the world, so they can move off screen as you fly around.
+
+Click the viewport to return keyboard focus after using a side panel.
+
+| Input | Action |
+| --- | --- |
+| Hold right mouse button and move the mouse | Look around. Release to restore the pointer. |
+| W / S | Fly forward / backward in the direction of view |
+| A / D | Strafe left / right |
+| Q / E | Move down / up along world Y |
+| Home | Restore the starting view |
+| Esc | Release mouse capture |
+
+The movement keys also work with the right button released. Speed is 1.5 metres per second, including diagonal movement.
+
 ## Build and run on Windows 11 x64
 
 Use **Visual Studio 2026** for the compiler and Windows SDK. The steps below use **Visual Studio Code** as the editor. The repository includes SDL3, so no separate SDL installation is needed.
@@ -138,19 +155,22 @@ cmake --build build-ninja
 | `src/game/main.cpp` | SDL3 game window and event loop |
 | `src/editor/main.cpp` | Win32 controls, mouse capture, DPI changes and SDL3 viewport |
 | `src/editor/Layout.cpp` | Panel sizes, divider hit testing and drag limits |
-| `src/common/Viewport.h` | Shared background drawing for both views |
+| `src/editor/Navigation.cpp` | Viewport focus, mouse look and movement input |
+| `src/editor/Camera.cpp` | Camera orientation, movement, perspective and clipping |
+| `src/editor/Axes.cpp` | SDL3 drawing of the world axes |
+| `src/common/Viewport.h` | Game background and shared redraw events |
 | `resources/Editor.rc` | Native menu and command IDs defined in `Resource.h` |
 | `third_party/SDL3` | SDL 3.4.22 x64 DLL, headers, import libraries and license |
 
-The editor owns the native child window in the center and attaches SDL3 to that handle. Both programs currently repaint on demand. Movement, world loading, object interaction and teleportation are future work.
+The editor owns the native child window in the center and attaches SDL3 to that handle. Both programs currently repaint on demand. Player movement, world loading, object interaction and teleportation are future work.
 
-## Layout tests
+## Editor tests
 
-After using the Visual Studio build above, run these commands to check dragging, narrow windows and DPI scaling.
+After using the Visual Studio build above, run these commands to check panel layout, DPI scaling, camera movement and projection.
 
 ```powershell
 cmake -S . -B build -DTYKAL_BUILD_TESTS=ON
-cmake --build build --target LayoutTests --config Release
+cmake --build build --target LayoutTests CameraTests --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 

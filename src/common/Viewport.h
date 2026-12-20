@@ -4,7 +4,7 @@
 
 namespace tykal
 {
-// The game and editor share the same empty view until scene rendering is added.
+// The game uses a blank surface until scene rendering is added.
 inline bool drawViewport(SDL_Window* window)
 {
     // SDL can replace the window surface on a resize. Acquire it on each redraw.

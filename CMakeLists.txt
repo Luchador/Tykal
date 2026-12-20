@@ -23,6 +23,12 @@ endif()
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/editor/Axes.cpp
+    src/editor/Axes.h
+    src/editor/Camera.cpp
+    src/editor/Camera.h
+    src/editor/Navigation.cpp
+    src/editor/Navigation.h
     src/editor/Layout.cpp
     src/editor/Layout.h
     resources/Editor.rc)
@@ -56,14 +62,18 @@ endforeach()
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT TykalEditor)
 
-option(TYKAL_BUILD_TESTS "Build the panel layout tests" OFF)
+option(TYKAL_BUILD_TESTS "Build editor layout and camera tests" OFF)
 if(TYKAL_BUILD_TESTS)
     enable_testing()
     add_executable(LayoutTests tests/LayoutTests.cpp src/editor/Layout.cpp)
-    target_include_directories(LayoutTests PRIVATE src)
-    target_compile_features(LayoutTests PRIVATE cxx_std_17)
-    if(MINGW)
-        target_link_options(LayoutTests PRIVATE -static)
-    endif()
+    add_executable(CameraTests tests/CameraTests.cpp src/editor/Camera.cpp)
+    foreach(test IN ITEMS LayoutTests CameraTests)
+        target_include_directories(${test} PRIVATE src)
+        target_compile_features(${test} PRIVATE cxx_std_17)
+        if(MINGW)
+            target_link_options(${test} PRIVATE -static)
+        endif()
+    endforeach()
+    add_test(NAME Camera COMMAND CameraTests)
     add_test(NAME Layout COMMAND LayoutTests)
 endif()

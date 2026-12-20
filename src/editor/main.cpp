@@ -1,4 +1,6 @@
+#include "Axes.h"
 #include "Layout.h"
+#include "Navigation.h"
 #include "Resource.h"
 #include "common/Viewport.h"
 
@@ -51,6 +53,8 @@ struct Editor
     HWND frame = nullptr;
     HWND viewport = nullptr;
     SDL_Window* view = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    Navigation navigation;
     Panel browser;
     Panel outliner;
     Panel properties;
@@ -123,7 +127,23 @@ struct Editor
             view = SDL_CreateWindowWithProperties(props);
         }
         SDL_DestroyProperties(props);
-        return view != nullptr;
+        if (!view) {
+            return false;
+        }
+        renderer = SDL_CreateRenderer(view, nullptr);
+        if (!renderer) {
+            return false;
+        }
+        if (!navigation.attach(viewport)) {
+            return SDL_SetError("Could not attach the viewport controls.");
+        }
+        return true;
+    }
+
+    bool draw()
+    {
+        navigation.dirty = false;
+        return drawAxes(renderer, navigation.camera, float(pixels(3, dpi)));
     }
 
     void dragTo(int x, int y)
@@ -192,7 +212,17 @@ struct Editor
             info->ptMinTrackSize = {pixels(660, dpi), pixels(400, dpi)};
             return 0;
         }
+        case WM_ACTIVATE:
+            if (LOWORD(wParam) == WA_INACTIVE) {
+                navigation.cancel();
+            }
+            break;
+        case WM_ENTERMENULOOP:
+        case WM_ENTERSIZEMOVE:
+            navigation.cancel();
+            break;
         case WM_DPICHANGED: {
+            navigation.cancel();
             if (GetCapture() == frame) {
                 ReleaseCapture();
             }
@@ -264,6 +294,11 @@ struct Editor
             }
             break;
         case WM_DESTROY:
+            navigation.detach();
+            if (renderer) {
+                SDL_DestroyRenderer(renderer);
+                renderer = nullptr;
+            }
             // Release SDL's subclass before Windows destroys the viewport child.
             if (view) {
                 SDL_DestroyWindow(view);
@@ -334,7 +369,8 @@ bool runEditor()
 
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
-    if (!tykal::drawViewport(editor.view)) {
+    SetFocus(editor.viewport);
+    if (!editor.draw()) {
         DestroyWindow(hwnd);
         return false;
     }
@@ -346,14 +382,15 @@ bool runEditor()
         DispatchMessageW(&msg);
 
         SDL_Event event;
-        bool redraw = false;
+        bool redraw = editor.navigation.dirty;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
-            redraw = redraw || tykal::needsRedraw(event);
+            redraw = redraw || tykal::needsRedraw(event) ||
+                     event.type == SDL_EVENT_RENDER_DEVICE_RESET || event.type == SDL_EVENT_RENDER_TARGETS_RESET;
         }
-        if (redraw && editor.view && !IsIconic(hwnd) && !tykal::drawViewport(editor.view)) {
+        if (redraw && editor.view && !IsIconic(hwnd) && !editor.draw()) {
             DestroyWindow(hwnd);
             return false;
         }
@@ -371,6 +408,7 @@ int main(int, char**)
     SDL_SetAppMetadata("Tykal Editor", "0.1.0", "com.tykal.editor");
     // GetMessage drives the native menu, panel controls and the wrapped child.
     SDL_SetHint(SDL_HINT_WINDOWS_ENABLE_MESSAGELOOP, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
     const bool success = SDL_Init(SDL_INIT_VIDEO) && runEditor();
     if (!success) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tykal Editor", SDL_GetError(), nullptr);
