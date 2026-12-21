@@ -1,11 +1,10 @@
 #pragma once
 
+#include "math/Vector.h"
+
 namespace editor
 {
-struct Vec3
-{
-    double x, y, z;
-};
+using tykal::math::Vec3;
 
 struct ScreenLine
 {

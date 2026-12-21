@@ -164,13 +164,32 @@ cmake --build build-ninja
 
 The editor owns the native child window in the center and attaches SDL3 to that handle. Both programs currently repaint on demand. Player movement, world loading, object interaction and teleportation are future work.
 
-## Editor tests
+## Shared math
 
-After using the Visual Studio build above, run these commands to check panel layout, DPI scaling, camera movement and projection.
+Both programs use the header-only C++17 target `TykalMath`. The headers have no SDL or Windows dependencies. Use double-precision vectors, metres for world positions and radians for angles.
+
+```cpp
+#include "math/Angles.h"
+#include "math/Vector.h"
+
+namespace math = tykal::math;
+constexpr math::Vec3 forward{0, 0, -1};
+constexpr math::Vec3 right = math::cross(forward, math::axisY);
+constexpr double verticalFov = math::radians(60);
+```
+
+- `Vec2` and `Vec3` support addition, subtraction, negation, scalar multiplication and division.
+- `dot` returns a scalar. `cross` follows the right-hand rule in 3D and returns the signed Z component in 2D. `perpendicular` rotates a 2D vector from (x, y) to (−y, x).
+- `length`, `distance` and `normalized` work in both dimensions. Normalizing a zero vector returns zero. Use `lengthSquared` or `distanceSquared` for comparisons against squared thresholds.
+- `lerp(a, b, t)` interpolates between two vectors and allows extrapolation outside [0, 1]. Use `radians` and `degrees` for angle conversion.
+
+## Tests
+
+After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement and projection.
 
 ```powershell
 cmake -S . -B build -DTYKAL_BUILD_TESTS=ON
-cmake --build build --target LayoutTests CameraTests --config Release
+cmake --build build --target MathTests LayoutTests CameraTests --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 

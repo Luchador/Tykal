@@ -1,28 +1,25 @@
 #include "Camera.h"
+#include "math/Angles.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace editor
 {
+namespace math = tykal::math;
+
 namespace
 {
-constexpr double pi = 3.141592653589793;
-constexpr double sensitivity = 0.15 * pi / 180.0;
-constexpr double pitchLimit = 89.0 * pi / 180.0;
+constexpr double sensitivity = math::radians(0.15);
+constexpr double pitchLimit = math::radians(89.0);
 constexpr double speed = 1.5; // metres per second
-constexpr double verticalFov = 60.0 * pi / 180.0;
+constexpr double verticalFov = math::radians(60.0);
 constexpr double nearPlane = 0.01;
-
-double dot(Vec3 a, Vec3 b)
-{
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
 }
 
 Camera::Camera()
     : yaw(std::atan2(-eye.x, eye.z)),
-      pitch(std::atan2(-eye.y, std::hypot(eye.x, eye.z)))
+      pitch(std::atan2(-eye.y, math::length(math::Vec2{eye.x, eye.z})))
 {
 }
 
@@ -38,22 +35,14 @@ Vec3 Camera::right() const
 
 void Camera::look(double dx, double dy)
 {
-    yaw = std::remainder(yaw + dx * sensitivity, 2 * pi);
+    yaw = std::remainder(yaw + dx * sensitivity, 2 * math::pi);
     pitch = std::clamp(pitch - dy * sensitivity, -pitchLimit, pitchLimit);
 }
 
 void Camera::move(double ahead, double sideways, double up, double seconds)
 {
-    const Vec3 f = forward();
-    const Vec3 r = right();
-    const Vec3 delta{ahead * f.x + sideways * r.x, ahead * f.y + up, ahead * f.z + sideways * r.z};
-    const double length = std::sqrt(dot(delta, delta));
-    if (length > 0) {
-        const double scale = speed * seconds / length;
-        eye.x += delta.x * scale;
-        eye.y += delta.y * scale;
-        eye.z += delta.z * scale;
-    }
+    const Vec3 direction = forward() * ahead + right() * sideways + math::axisY * up;
+    eye = eye + math::normalized(direction) * (speed * seconds);
 }
 
 bool Camera::project(Vec3 start, Vec3 end, int width, int height, ScreenLine& line) const
@@ -63,10 +52,10 @@ bool Camera::project(Vec3 start, Vec3 end, int width, int height, ScreenLine& li
     }
     const Vec3 f = forward();
     const Vec3 r = right();
-    const Vec3 u{-r.z * f.y, std::cos(pitch), r.x * f.y};
+    const Vec3 u = math::cross(r, f);
     const auto toView = [&](Vec3 p) {
-        const Vec3 relative{p.x - eye.x, p.y - eye.y, p.z - eye.z};
-        return Vec3{dot(relative, r), dot(relative, u), dot(relative, f)};
+        const Vec3 relative = p - eye;
+        return Vec3{math::dot(relative, r), math::dot(relative, u), math::dot(relative, f)};
     };
     const Vec3 a = toView(start);
     const Vec3 b = toView(end);
@@ -96,10 +85,10 @@ bool Camera::project(Vec3 start, Vec3 end, int width, int height, ScreenLine& li
     }
 
     const auto screen = [&](double t, double& x, double& y) {
-        const double depth = a.z + (b.z - a.z) * t;
-        const double scale = height / (2 * halfY * depth);
-        x = width * 0.5 + (a.x + (b.x - a.x) * t) * scale;
-        y = height * 0.5 - (a.y + (b.y - a.y) * t) * scale;
+        const Vec3 point = math::lerp(a, b, t);
+        const double scale = height / (2 * halfY * point.z);
+        x = width * 0.5 + point.x * scale;
+        y = height * 0.5 - point.y * scale;
     };
     screen(first, line.x0, line.y0);
     screen(last, line.x1, line.y1);
