@@ -3,3 +3,6 @@
 .vs/
 CMakeUserPresets.json
 .vscode/settings.json
+
+# Local source assets, including levels and imported models
+/assets/

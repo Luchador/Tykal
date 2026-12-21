@@ -60,11 +60,29 @@ void test(const fs::path& root)
     check(std::distance(fs::directory_iterator(folder), fs::directory_iterator{}) == 2,
           "Temporary files left behind");
 
+    std::ofstream(path) << "TYKAL_LEVEL 1\neditor_camera 1 2 3 0 0\n";
+    check(readLevel(path).models.empty(), "Legacy level not empty");
+    auto placed = second;
+    const auto name = fs::u8path(u8"Room \u6c34.glb");
+    placed.models = {{name, {1.25, 0, -3}}, {name, {-2, 5, 0.123456789012345}}};
+    writeLevel(path, placed, SaveMode::Replace);
+    const auto copy = readLevel(path);
+    check(copy.models.size() == 2 && copy.models[0].filename == name && copy.models[1].filename == name &&
+          copy.models[0].position.x == 1.25 && copy.models[1].position.y == 5 &&
+          copy.models[1].position.z == placed.models[1].position.z, "Instance round-trip failed");
+    placed.models[0].position.y = std::numeric_limits<double>::infinity();
+    expectError([&] { writeLevel(path, placed, SaveMode::Replace); });
+    check(readLevel(path).models.size() == 2, "Invalid placement changed original");
     auto invalid = second;
     invalid.editorPitch = std::numeric_limits<double>::quiet_NaN();
     expectError([&] { writeLevel(path, invalid, SaveMode::Replace); });
     check(readLevel(path).editorYaw == second.editorYaw, "Invalid save changed original");
     expectError([&] { readLevel(folder / "missing.lvl"); });
+    for (const auto* body : {"model \"../escape.glb\" 1 2 3", "model \"a.txt\" 0 0 0",
+                             "model \"a.glb\" 1 2", "invalid"}) {
+        std::ofstream(path) << "TYKAL_LEVEL 2\neditor_camera 0 0 0 0 0\nmodels 1\n" << body;
+        expectError([&] { readLevel(path); });
+    }
     for (const auto* text : {"", "TYKAL_LEVEL 2\neditor_camera 1 2 3 0 0",
                              "TYKAL_LEVEL 1\neditor_camera 1 2",
                              "TYKAL_LEVEL 1\neditor_camera 0 0 0 0 4",

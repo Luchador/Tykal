@@ -121,6 +121,12 @@ int ContentBrowser::thumbnail(const fs::path& file)
     return image < 0 ? I_IMAGENONE : image;
 }
 
+fs::path ContentBrowser::dragSource(int index) const
+{
+    if (active != IDC_MODELS || index < 0 || static_cast<size_t>(index) >= files.size()) return {};
+    return files[index];
+}
+
 void ContentBrowser::nextPreview()
 {
     if (pending >= files.size()) return;

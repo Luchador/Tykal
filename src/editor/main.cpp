@@ -1,5 +1,5 @@
 #include "ContentBrowser.h"
-#include "Axes.h"
+#include "SceneRenderer.h"
 #include "Layout.h"
 #include "LevelDocument.h"
 #include "Navigation.h"
@@ -56,6 +56,8 @@ struct Editor
     SDL_Window* view = nullptr;
     SDL_Renderer* renderer = nullptr;
     Navigation navigation;
+    SceneRenderer sceneRenderer;
+    std::filesystem::path dragging;
     LevelDocument document;
     WinTheme style;
     Divider hovered = Divider::None;
@@ -153,7 +155,59 @@ struct Editor
     bool draw()
     {
         navigation.dirty = false;
-        return drawAxes(renderer, navigation.camera, float(pixels(3, dpi)));
+        return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)));
+    }
+
+    void refreshOutliner(bool selectLast)
+    {
+        const auto& scene = document.scene();
+        TreeView_DeleteAllItems(outliner.body);
+        HTREEITEM last = nullptr;
+        std::map<std::filesystem::path, int> counts;
+        for (const auto& model : scene.instances()) {
+            auto label = model.filename.stem().wstring();
+            const int count = ++counts[model.filename];
+            if (count > 1) label += L" (" + std::to_wstring(count) + L")";
+            if (!scene.mesh(model.filename)) label += L" [unavailable]";
+            TVINSERTSTRUCTW row{};
+            row.hParent = TVI_ROOT;
+            row.hInsertAfter = TVI_LAST;
+            row.item.mask = TVIF_TEXT;
+            row.item.pszText = label.data();
+            last = TreeView_InsertItem(outliner.body, &row);
+        }
+        if (selectLast && last) {
+            TreeView_SelectItem(outliner.body, last);
+            TreeView_EnsureVisible(outliner.body, last);
+        }
+    }
+
+    void cancelDrop()
+    {
+        if (dragging.empty()) return;
+        dragging.clear();
+        if (GetCapture() == frame) ReleaseCapture();
+        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+    }
+
+    bool viewportPoint(POINT& pt, RECT& bounds) const
+    {
+        MapWindowPoints(frame, viewport, &pt, 1);
+        return GetClientRect(viewport, &bounds) && PtInRect(&bounds, pt);
+    }
+
+    void drop(POINT pt)
+    {
+        const auto file = dragging;
+        cancelDrop();
+        RECT bounds;
+        if (!viewportPoint(pt, bounds)) return;
+        const auto view = navigation.camera.projection(bounds.right, bounds.bottom);
+        if (document.place(frame, file, view.dropPosition(pt.x, pt.y), navigation.camera)) {
+            refreshOutliner(true);
+            navigation.dirty = true;
+            SetFocus(viewport);
+        }
     }
 
     void dragTo(int x, int y)
@@ -218,11 +272,13 @@ struct Editor
         }
         case WM_ACTIVATE:
             if (LOWORD(wParam) == WA_INACTIVE) {
+                cancelDrop();
                 navigation.cancel();
             }
             break;
         case WM_ENTERMENULOOP:
         case WM_ENTERSIZEMOVE:
+            cancelDrop();
             navigation.cancel();
             break;
         case WM_DPICHANGED: {
@@ -319,6 +375,12 @@ struct Editor
             hover(Divider::None);
             return 0;
         case WM_MOUSEMOVE:
+            if (!dragging.empty()) {
+                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                RECT bounds;
+                SetCursor(LoadCursorW(nullptr, viewportPoint(pt, bounds) ? IDC_CROSS : IDC_NO));
+                return 0;
+            }
             if (active == Divider::None) {
                 hover(layout.hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)));
             } else if ((wParam & MK_LBUTTON) && GetCapture() == frame) {
@@ -326,6 +388,10 @@ struct Editor
             }
             return 0;
         case WM_LBUTTONUP:
+            if (!dragging.empty()) {
+                drop({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+                return 0;
+            }
             if (active != Divider::None && GetCapture() == frame) {
                 dragTo(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
                 ReleaseCapture();
@@ -338,10 +404,12 @@ struct Editor
             active = Divider::None;
             break;
         case WM_CAPTURECHANGED:
+            dragging.clear();
             active = Divider::None;
             InvalidateRect(frame, nullptr, FALSE);
             return 0;
         case WM_CLOSE:
+            cancelDrop();
             navigation.cancel();
             if (!document.confirmChanges(frame, navigation.camera)) return 0;
             break;
@@ -353,6 +421,15 @@ struct Editor
             break;
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->hwndFrom == browser.body && header->code == LVN_BEGINDRAG) {
+                const auto file = content.dragSource(reinterpret_cast<NMLISTVIEW*>(lParam)->iItem);
+                if (!file.empty()) {
+                    navigation.cancel();
+                    SetCapture(frame);
+                    if (GetCapture() == frame) dragging = file;
+                }
+                return 0;
+            }
             if (header->hwndFrom == browser.body && header->code == NM_RCLICK) {
                 content.contextMenu(reinterpret_cast<NMITEMACTIVATE*>(lParam)->ptAction, style);
                 return TRUE;
@@ -367,7 +444,9 @@ struct Editor
             if (LOWORD(wParam) == IDM_FILE_NEW || LOWORD(wParam) == IDM_FILE_OPEN ||
                 LOWORD(wParam) == IDM_FILE_SAVE) {
                 navigation.cancel();
+                cancelDrop();
                 document.command(frame, LOWORD(wParam), navigation.camera);
+                if (LOWORD(wParam) != IDM_FILE_SAVE) refreshOutliner(false);
                 navigation.dirty = true;
                 SetFocus(viewport);
                 return 0;
@@ -378,6 +457,7 @@ struct Editor
             }
             break;
         case WM_DESTROY:
+            sceneRenderer.reset();
             content.destroy();
             navigation.detach();
             viewport = nullptr;
@@ -465,6 +545,10 @@ bool runEditor()
     MSG msg{};
     int status;
     while ((status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE && !editor.dragging.empty()) {
+            editor.cancelDrop();
+            continue;
+        }
         if (!keys || !TranslateAcceleratorW(hwnd, keys, &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -479,6 +563,7 @@ bool runEditor()
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
+            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) editor.sceneRenderer.reset();
             redraw = redraw || tykal::needsRedraw(event) ||
                      event.type == SDL_EVENT_RENDER_DEVICE_RESET || event.type == SDL_EVENT_RENDER_TARGETS_RESET;
         }

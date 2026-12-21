@@ -20,8 +20,21 @@ namespace fs = std::filesystem;
 
 namespace
 {
+std::wstring uppercase(std::wstring text);
+
 void validate(const Level& level)
 {
+    for (const auto& instance : level.models) {
+        const auto& name = instance.filename;
+        const auto& p = instance.position;
+        const auto text = name.u8string();
+        if (name != name.filename() || uppercase(name.extension().wstring()) != L".GLB" ||
+            text.find_first_of("<>:\"/\\|?*") != std::string::npos ||
+            text.find_first_of("\x00\r\n", 0, 3) != std::string::npos ||
+            !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+            throw std::runtime_error("Invalid model filename or position.");
+        }
+    }
     const auto& eye = level.editorEye;
     if (!std::isfinite(eye.x) || !std::isfinite(eye.y) || !std::isfinite(eye.z) ||
         !std::isfinite(level.editorYaw) || !std::isfinite(level.editorPitch) ||
@@ -70,13 +83,28 @@ Level readLevel(const fs::path& file)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version != 1) throw std::runtime_error("Unsupported level format version.");
+    if (version != 1 && version != 2) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
     if (!(input >> std::setw(32) >> tag >> eye.x >> eye.y >> eye.z >>
           result.editorYaw >> result.editorPitch) || tag != "editor_camera") {
         throw std::runtime_error("Missing or invalid editor camera.");
+    }
+    if (version == 2) {
+        size_t count;
+        if (!(input >> std::setw(32) >> tag >> count) || tag != "models") {
+            throw std::runtime_error("Missing model count.");
+        }
+        for (size_t i = 0; i < count; ++i) {
+            std::string name;
+            math::Vec3 p;
+            if (!(input >> std::setw(32) >> tag >> std::quoted(name) >> p.x >> p.y >> p.z) ||
+                tag != "model") {
+                throw std::runtime_error("Invalid model record.");
+            }
+            result.models.push_back({fs::u8path(name), p});
+        }
     }
     input >> std::ws;
     if (input.bad() || !input.eof()) throw std::runtime_error("Unexpected level data.");
@@ -99,8 +127,14 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
         std::ofstream out(temp, std::ios::binary);
         out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL 1\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL 2\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
+        out << "models " << level.models.size() << '\n';
+        for (const auto& model : level.models) {
+            const auto& p = model.position;
+            out << "model " << std::quoted(model.filename.u8string()) << ' '
+                << p.x << ' ' << p.y << ' ' << p.z << '\n';
+        }
         out.close();
         if (!out) throw std::runtime_error("Failed to write the level data.");
 #ifdef _WIN32

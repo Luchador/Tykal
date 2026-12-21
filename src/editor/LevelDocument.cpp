@@ -131,9 +131,22 @@ struct LevelDialog
 };
 }
 
+bool LevelDocument::place(HWND frame, const fs::path& model, Vec3 position, const Camera& camera)
+{
+    try {
+        current.add(model, position);
+        sceneChanged = true;
+        updateTitle(frame, camera);
+        return true;
+    } catch (const std::exception& error) {
+        showError(frame, model, error);
+        return false;
+    }
+}
+
 void LevelDocument::updateTitle(HWND frame, const Camera& camera)
 {
-    const bool changed = !camera.sameView(saved);
+    const bool changed = sceneChanged || !camera.sameView(saved);
     if (changed == modified) return;
     modified = changed;
     const auto name = file.empty() ? std::wstring(L"Untitled") : file.filename().wstring();
@@ -144,6 +157,7 @@ void LevelDocument::commit(HWND frame, const fs::path& path, const Camera& camer
 {
     file = path;
     saved = camera;
+    sceneChanged = false;
     modified = false;
     SetWindowTextW(frame, (file.filename().wstring() + L" - Tykal Editor").c_str());
 }
@@ -158,8 +172,10 @@ bool LevelDocument::save(HWND frame, const Camera& camera, bool create)
             if (!dialog.run(frame)) return false;
             target = dialog.selected;
         }
-        tykal::writeLevel(target, {camera.position(), camera.yawRadians(), camera.pitchRadians()},
-                          first ? tykal::SaveMode::Create : tykal::SaveMode::Replace);
+        tykal::Level level{camera.position(), camera.yawRadians(), camera.pitchRadians()};
+        if (!create) level.models = current.instances();
+        tykal::writeLevel(target, level, first ? tykal::SaveMode::Create : tykal::SaveMode::Replace);
+        if (create) current = Scene{};
         commit(frame, target, camera);
         return true;
     } catch (const std::exception& error) {
@@ -170,7 +186,7 @@ bool LevelDocument::save(HWND frame, const Camera& camera, bool create)
 
 bool LevelDocument::confirmChanges(HWND frame, const Camera& camera)
 {
-    if (camera.sameView(saved)) return true;
+    if (!sceneChanged && camera.sameView(saved)) return true;
     const auto answer = MessageBoxW(frame, L"Save changes to the current level?", L"Tykal Editor",
                                     MB_YESNOCANCEL | MB_ICONQUESTION);
     return answer == IDNO || (answer == IDYES && save(frame, camera, false));
@@ -193,7 +209,8 @@ void LevelDocument::command(HWND frame, unsigned id, Camera& camera)
         LevelDialog dialog{Action::Open, assetsDirectory() / "levels", {}, {}};
         if (!dialog.run(frame)) return;
         target = dialog.selected;
-        const auto level = tykal::readLevel(target);
+        auto level = tykal::readLevel(target);
+        current.load(assetsDirectory() / "models", std::move(level.models));
         camera = Camera(level.editorEye, level.editorYaw, level.editorPitch);
         commit(frame, target, camera);
     } catch (const std::exception& error) {

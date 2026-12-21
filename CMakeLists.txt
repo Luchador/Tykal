@@ -32,6 +32,11 @@ target_link_libraries(TykalModels PUBLIC TykalMath)
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/editor/Scene.cpp
+    src/editor/Scene.h
+    src/editor/SceneRenderer.cpp
+    src/editor/SceneRenderer.h
+    src/editor/Rasterizer.h
     src/editor/AssetPaths.cpp
     src/editor/AssetPaths.h
     src/editor/ContentBrowser.cpp
@@ -95,7 +100,7 @@ if(TYKAL_BUILD_TESTS)
     add_executable(LevelTests tests/LevelTests.cpp src/common/Level.cpp src/editor/Camera.cpp)
     target_link_libraries(LevelTests PRIVATE TykalMath)
     target_compile_definitions(LevelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-    add_executable(ModelTests tests/ModelTests.cpp src/editor/ModelThumbnail.cpp)
+    add_executable(ModelTests tests/ModelTests.cpp src/editor/Scene.cpp src/editor/ModelThumbnail.cpp)
     target_link_libraries(ModelTests PRIVATE TykalModels)
     target_include_directories(ModelTests PRIVATE "${sdl_dir}/include")
     add_test(NAME Model COMMAND ModelTests)

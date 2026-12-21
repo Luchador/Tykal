@@ -14,7 +14,6 @@ constexpr double sensitivity = math::radians(0.15);
 constexpr double pitchLimit = math::radians(89.0);
 constexpr double speed = 1.5; // metres per second
 constexpr double verticalFov = math::radians(60.0);
-constexpr double nearPlane = 0.01;
 }
 
 Camera::Camera()
@@ -45,22 +44,47 @@ void Camera::move(double ahead, double sideways, double up, double seconds)
     eye = eye + math::normalized(direction) * (speed * seconds);
 }
 
+Projection Camera::projection(int width, int height) const
+{
+    const Vec3 f = forward();
+    const Vec3 r = right();
+    return {eye, r, math::cross(r, f), f, height / (2 * std::tan(verticalFov * 0.5)),
+            width * 0.5, height * 0.5};
+}
+
+Vec3 Projection::toView(Vec3 world) const
+{
+    const auto delta = world - eye;
+    return {math::dot(delta, right), math::dot(delta, up), math::dot(delta, forward)};
+}
+
+math::Vec2 Projection::screen(Vec3 view) const
+{
+    const double scale = focalLength / view.z;
+    return {centerX + view.x * scale, centerY - view.y * scale};
+}
+
+Vec3 Projection::dropPosition(double x, double y) const
+{
+    const auto ray = forward + right * ((x - centerX) / focalLength) + up * ((centerY - y) / focalLength);
+    if (std::abs(ray.y) > 1e-8) {
+        const double t = -eye.y / ray.y;
+        if (t >= nearPlane) return {eye.x + t * ray.x, 0, eye.z + t * ray.z};
+    }
+    return eye + math::normalized(ray) * 5.0;
+}
+
 bool Camera::project(Vec3 start, Vec3 end, int width, int height, ScreenLine& line) const
 {
     if (width <= 0 || height <= 0) {
         return false;
     }
-    const Vec3 f = forward();
-    const Vec3 r = right();
-    const Vec3 u = math::cross(r, f);
-    const auto toView = [&](Vec3 p) {
-        const Vec3 relative = p - eye;
-        return Vec3{math::dot(relative, r), math::dot(relative, u), math::dot(relative, f)};
-    };
-    const Vec3 a = toView(start);
-    const Vec3 b = toView(end);
-    const double halfY = std::tan(verticalFov * 0.5);
-    const double halfX = halfY * width / height;
+    const auto view = projection(width, height);
+    const Vec3 a = view.toView(start);
+    const Vec3 b = view.toView(end);
+    const double halfY = view.centerY / view.focalLength;
+    const double halfX = view.centerX / view.focalLength;
+    constexpr double nearPlane = Projection::nearPlane;
 
     // Keep the interval of the segment inside all five clipping planes.
     double first = 0;
@@ -84,14 +108,9 @@ bool Camera::project(Vec3 start, Vec3 end, int width, int height, ScreenLine& li
         return false;
     }
 
-    const auto screen = [&](double t, double& x, double& y) {
-        const Vec3 point = math::lerp(a, b, t);
-        const double scale = height / (2 * halfY * point.z);
-        x = width * 0.5 + point.x * scale;
-        y = height * 0.5 - point.y * scale;
-    };
-    screen(first, line.x0, line.y0);
-    screen(last, line.x1, line.y1);
+    const auto from = view.screen(math::lerp(a, b, first));
+    const auto to = view.screen(math::lerp(a, b, last));
+    line = {from.x, from.y, to.x, to.y};
     return true;
 }
 }

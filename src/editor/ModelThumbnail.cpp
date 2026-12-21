@@ -1,3 +1,4 @@
+#include "Rasterizer.h"
 #include "ModelThumbnail.h"
 #include "Theme.h"
 
@@ -7,43 +8,7 @@
 
 namespace editor
 {
-namespace
-{
 using namespace tykal::math;
-
-struct Point
-{
-    Vec2 screen;
-    double depth;
-};
-
-void rasterize(const Point& a, const Point& b, const Point& c, double light, int side,
-               std::vector<double>& depths, std::vector<double>& shades)
-{
-    const auto ab = b.screen - a.screen;
-    const auto ac = c.screen - a.screen;
-    const double area = cross(ab, ac);
-    if (std::abs(area) < 1e-9) return;
-    const int left = std::max(0, int(std::min({a.screen.x, b.screen.x, c.screen.x})));
-    const int right = std::min(side - 1, int(std::max({a.screen.x, b.screen.x, c.screen.x})));
-    const int top = std::max(0, int(std::min({a.screen.y, b.screen.y, c.screen.y})));
-    const int bottom = std::min(side - 1, int(std::max({a.screen.y, b.screen.y, c.screen.y})));
-    for (int y = top; y <= bottom; ++y) {
-        for (int x = left; x <= right; ++x) {
-            const Vec2 delta = Vec2{x + 0.5, y + 0.5} - a.screen;
-            const double u = cross(delta, ac) / area;
-            const double v = cross(ab, delta) / area;
-            if (u < -1e-8 || v < -1e-8 || u + v > 1.00000001) continue;
-            const double depth = a.depth + u * (b.depth - a.depth) + v * (c.depth - a.depth);
-            const int pixel = y * side + x;
-            if (depth > depths[pixel]) {
-                depths[pixel] = depth;
-                shades[pixel] = light;
-            }
-        }
-    }
-}
-}
 
 std::vector<std::uint32_t> renderThumbnail(const tykal::Model& model, int size)
 {
@@ -57,7 +22,7 @@ std::vector<std::uint32_t> renderThumbnail(const tykal::Model& model, int size)
     const auto key = normalized(Vec3{-0.35, 1, 0.65});
     const int side = size * 2;
     const Vec2 center{double(size), double(size)};
-    std::vector<Point> points;
+    std::vector<RasterPoint> points;
     points.reserve(model.positions.size());
     Vec2 lo{std::numeric_limits<double>::max(), std::numeric_limits<double>::max()};
     Vec2 hi = -lo;
@@ -79,7 +44,7 @@ std::vector<std::uint32_t> renderThumbnail(const tykal::Model& model, int size)
         auto normal = normalized(cross(p[b] - p[a], p[c] - p[a]));
         if (dot(normal, view) < 0) normal = -normal;
         const double light = 0.37 + 0.56 * std::max(0.0, dot(normal, key)) + 0.06 * dot(normal, view);
-        rasterize(points[a], points[b], points[c], light, side, depths, shades);
+        rasterize(points[a], points[b], points[c], light, side, side, depths, shades.data(), side);
     }
 
     // Resolve four samples per pixel against the dark card background.

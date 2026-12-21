@@ -20,6 +20,7 @@ public:
     void selectTab(int id);
     bool selected(UINT id) const { return id == active; }
     void contextMenu(POINT point, const WinTheme& style);
+    std::filesystem::path dragSource(int index) const;
     void nextPreview();
     void destroy();
 

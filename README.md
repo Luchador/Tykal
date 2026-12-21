@@ -9,17 +9,25 @@ The two right panels share a width. Divider settings last until the editor close
 
 ## Content Browser
 
-**Models** opens by default. Right-click empty space in the list and choose **Import Model...**, then select a self-contained glTF 2.0 Binary (`.glb`) file. The editor validates the model and copies the original file to `assets/models`. If another file already has the same name, rename the incoming model before importing. Commit imported files to share them with other checkouts.
+**Models** opens by default. Right-click empty space in the list and choose **Import Model...**, then select a self-contained glTF 2.0 Binary (`.glb`) file. The editor validates the model and copies the original file to `assets/models`. If another file already has the same name, rename the incoming model before importing.
 
 On startup the editor scans the top level of `assets/models` and generates thumbnails from the geometry. Switching back to Models also refreshes the list. A standalone copy outside the source tree uses the assets folder beside the executable, just like levels.
 
 In Blender, export with **+Y Up** and mesh compression disabled. Embed all images. Previews use neutral shading and the default scene's static node transforms. They omit textures, animation, skinning and morph deformation. Draco, Meshopt and sparse position or index data are unsupported.
 
-**Textures** and **Particles** are empty for now. Importing a model adds it to the asset library. Placement in a level is a separate future step.
+**Textures** and **Particles** are empty for now.
+
+## Placing models
+
+Drag a thumbnail from **Models** into the viewport with the left mouse button. A crosshair indicates a valid drop. Release to place the model, or press **Esc** or release outside the viewport to cancel.
+
+The exported origin lands on the Y = 0 plane under the pointer. If the ray misses the plane in front of the camera, placement falls back to five metres along that ray. Scale and orientation come from the GLB. For large rooms, move back with **S** to see the exterior.
+
+Each drop adds a separate entry to the **Scene Outliner** and marks the level as modified. Repeated placements share mesh data. Press **Ctrl+S** to save. On reopen, missing or unreadable models appear as **[unavailable]** and keep their saved positions. Restore the file in `assets/models` and reopen the level to load it again.
 
 ## Working with levels
 
-The editor starts with an untitled view. Source levels live in `assets/levels` at the project root. Commit the individual `.lvl` files to Git to share them.
+The editor starts with an untitled view. Source levels live in `assets/levels` at the project root. Git ignores new files under `assets/`, including levels and models. Back up these files separately. Previously tracked assets remain tracked.
 
 | File command | Shortcut | Action |
 | --- | --- | --- |
@@ -29,7 +37,15 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. Version 1 is a text file with a `TYKAL_LEVEL 1` header and an `editor_camera` record containing X, Y, Z in metres followed by yaw and pitch in radians. The camera is editor state. There are no scene objects or player spawn points yet.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor reads version 1 camera-only levels and saves version 2. The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` and the world-space origin in metres.
+
+```text
+TYKAL_LEVEL 2
+editor_camera 0 2 8 0 0
+models 2
+model "test_model.glb" 0 0 0
+model "test_model.glb" 10 0 0
+```
 
 When launched from a build inside the repository, the editor locates the source folder from the executable path. For an external build, launch from the repository or one of its subfolders. A standalone copy outside a checkout uses `assets/levels` beside the executable.
 
@@ -193,6 +209,9 @@ cmake --build build-ninja
 | `src/editor/Layout.cpp` | Panel sizes, divider hit testing and drag limits |
 | `src/editor/Navigation.cpp` | Viewport focus, mouse look and movement input |
 | `src/editor/Camera.cpp` | Camera orientation, movement, perspective and clipping |
+| `src/editor/Scene.cpp` | Placed model instances and shared geometry |
+| `src/editor/SceneRenderer.cpp` | Perspective rendering and near-plane clipping |
+| `src/editor/Rasterizer.h` | Depth-tested triangles for the viewport and thumbnails |
 | `src/editor/Axes.cpp` | SDL3 drawing of the world axes |
 | `src/common/Viewport.h` | Game background and shared redraw events |
 | `resources/Editor.rc` | Native menu and command IDs defined in `Resource.h` |
@@ -221,7 +240,7 @@ constexpr double verticalFov = math::radians(60);
 
 ## Tests
 
-After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement, projection, level files, model imports and thumbnail rendering.
+After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement, projection, level files, model imports, placement, occlusion and thumbnail rendering.
 
 ```powershell
 cmake -S . -B build -DTYKAL_BUILD_TESTS=ON

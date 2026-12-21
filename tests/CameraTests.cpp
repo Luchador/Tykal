@@ -25,6 +25,13 @@ bool close(double a, double b)
 int main()
 {
     Camera camera;
+    const auto view = camera.projection(800, 600);
+    check(close(tykal::math::length(view.dropPosition(400, 300)), 0), "Center drop missed origin");
+    const auto ground = view.dropPosition(610, 410);
+    const auto mouse = view.screen(view.toView(ground));
+    check(ground.y == 0 && close(mouse.x, 610) && close(mouse.y, 410), "Drop missed cursor");
+    const auto sky = view.dropPosition(300, 0);
+    check(close(tykal::math::distance(sky, view.eye), 5), "Sky drop fallback");
     const Vec3 initial = camera.position();
     ScreenLine x, y, z;
     check(camera.project({}, {0.5, 0, 0}, 800, 600, x) &&

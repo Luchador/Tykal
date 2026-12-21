@@ -1,3 +1,5 @@
+#include "editor/Scene.h"
+#include "editor/Rasterizer.h"
 #include "editor/ModelThumbnail.h"
 
 #include <algorithm>
@@ -63,6 +65,24 @@ void test(const fs::path& root)
     expectFailure(root / "broken.glb", folder);
     const auto models = tykal::listModels(folder);
     check(models.size() == 1 && models.front() == target, "Rescan after import");
+    editor::Scene scene;
+    scene.add(target, {});
+    scene.add(target, {1, 2, 3});
+    check(scene.instances().size() == 2 && scene.mesh(target.filename()), "Repeated drops");
+    auto instances = scene.instances();
+    instances.push_back({"missing.glb", {}});
+    scene.load(folder, instances);
+    check(scene.instances().size() == 3 && scene.mesh(target.filename()) && !scene.mesh("missing.glb"),
+          "Unresolved instance lost");
+    scene.load(folder, {});
+    check(scene.instances().empty() && !scene.mesh(target.filename()), "Stale scene after reload");
+
+    std::vector<double> depth(16);
+    int pixels[16]{};
+    for (double z : {0.5, 1.0, 0.25}) {
+        editor::rasterize({{0,0},z}, {{4,0},z}, {{0,4},z}, int(100*z), 4, 4, depth, pixels, 4);
+    }
+    check(pixels[0] == 100 && pixels[15] == 0, "Occlusion or triangle bounds");
     const auto model = tykal::readModel(target);
     check(model.triangles.size() == 1 && model.positions.size() == 3, "Triangle geometry");
     const auto p = model.positions[2];
