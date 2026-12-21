@@ -2,12 +2,12 @@
 #include "Layout.h"
 #include "Navigation.h"
 #include "Resource.h"
+#include "WinTheme.h"
 #include "common/Viewport.h"
 
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
-#include <uxtheme.h>
 
 #include <algorithm>
 #include <SDL3/SDL_main.h>
@@ -36,7 +36,6 @@ struct Panel
         if (!heading || !body) {
             return false;
         }
-        SetWindowTheme(body, L"Explorer", nullptr);
         return true;
     }
 
@@ -55,6 +54,8 @@ struct Editor
     SDL_Window* view = nullptr;
     SDL_Renderer* renderer = nullptr;
     Navigation navigation;
+    WinTheme style;
+    Divider hovered = Divider::None;
     Panel browser;
     Panel outliner;
     Panel properties;
@@ -111,6 +112,9 @@ struct Editor
             return SDL_SetError("Could not create the editor panels (Windows error %lu).", GetLastError());
         }
 
+        style.initialize(frame);
+        style.apply(frame, browser.body, outliner.body, properties.body);
+
         viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE,
                                    0, 0, 1, 1, frame, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!viewport) {
@@ -158,25 +162,17 @@ struct Editor
         arrange();
     }
 
-    void paintHeading(const DRAWITEMSTRUCT& item) const
+    void hover(Divider divider)
     {
-        HDC dc = item.hDC;
-        const int saved = SaveDC(dc);
-        RECT rect = item.rcItem;
-        FillRect(dc, &rect, GetSysColorBrush(COLOR_BTNFACE));
-        RECT line = rect;
-        line.top = line.bottom - 1;
-        FillRect(dc, &line, GetSysColorBrush(COLOR_3DLIGHT));
-
-        wchar_t label[64]{};
-        GetWindowTextW(item.hwndItem, label, 64);
-        SelectObject(dc, headingFont ? headingFont : GetStockObject(DEFAULT_GUI_FONT));
-        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-        SetBkMode(dc, TRANSPARENT);
-        rect.left += pixels(12, dpi);
-        rect.right -= pixels(8, dpi);
-        DrawTextW(dc, label, -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        RestoreDC(dc, saved);
+        if (hovered == divider) {
+            return;
+        }
+        hovered = divider;
+        if (hovered != Divider::None) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, frame, 0};
+            TrackMouseEvent(&track);
+        }
+        InvalidateRect(frame, nullptr, FALSE);
     }
 
     void paintDividers() const
@@ -184,7 +180,7 @@ struct Editor
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(frame, &ps);
         // WS_CLIPCHILDREN leaves only the three divider strips exposed.
-        FillRect(dc, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
+        style.paintDivider(dc, ps.rcPaint, false);
         const int length = pixels(13, dpi);
         const int half = layout.gap / 2;
         const int middle = layout.height / 2;
@@ -198,8 +194,10 @@ struct Editor
             {right - thickness / 2, middle - length, right + thickness / 2, middle + length},
             {x - length, y - thickness / 2, x + length, y + thickness / 2}
         };
-        for (const RECT& grip : grips) {
-            FillRect(dc, &grip, GetSysColorBrush(COLOR_3DSHADOW));
+        const Divider dividers[] = {Divider::Left, Divider::Right, Divider::Horizontal};
+        const Divider highlight = active == Divider::None ? hovered : active;
+        for (int i = 0; i < 3; ++i) {
+            style.paintDivider(dc, grips[i], true, highlight == dividers[i]);
         }
         EndPaint(frame, &ps);
     }
@@ -227,6 +225,9 @@ struct Editor
                 ReleaseCapture();
             }
             updateDpi(HIWORD(wParam));
+            if (viewport) {
+                style.apply(frame, browser.body, outliner.body, properties.body);
+            }
             const RECT& rect = *reinterpret_cast<const RECT*>(lParam);
             SetWindowPos(frame, nullptr, rect.left, rect.top, rect.right - rect.left,
                          rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -238,12 +239,38 @@ struct Editor
                 arrange();
             }
             return 0;
-        case WM_DRAWITEM:
-            if (reinterpret_cast<DRAWITEMSTRUCT*>(lParam)->CtlType == ODT_STATIC) {
-                paintHeading(*reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
+        case WM_SETTINGCHANGE:
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+            if (viewport) {
+                style.apply(frame, browser.body, outliner.body, properties.body);
+            }
+            break;
+        case WM_MENUCHAR:
+            if (!(HIWORD(wParam) & MF_SYSMENU)) {
+                return style.menuKey(reinterpret_cast<HMENU>(lParam), LOWORD(wParam));
+            }
+            break;
+        case WM_MEASUREITEM: {
+            auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+            if (item.CtlType == ODT_MENU && style.measureMenu(frame, item, dpi)) {
                 return TRUE;
             }
             break;
+        }
+        case WM_DRAWITEM: {
+            const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+            if (item.CtlType == ODT_MENU && style.paintMenu(item, dpi)) {
+                return TRUE;
+            }
+            if (item.CtlType == ODT_STATIC) {
+                const PanelIcon icon = item.hwndItem == browser.heading ? PanelIcon::Folder :
+                                       item.hwndItem == outliner.heading ? PanelIcon::Hierarchy : PanelIcon::Sliders;
+                style.paintHeading(item, icon, headingFont, dpi);
+                return TRUE;
+            }
+            break;
+        }
         case WM_PAINT:
             paintDividers();
             return 0;
@@ -267,8 +294,13 @@ struct Editor
                 SetCapture(frame);
             }
             return 0;
+        case WM_MOUSELEAVE:
+            hover(Divider::None);
+            return 0;
         case WM_MOUSEMOVE:
-            if (active != Divider::None && (wParam & MK_LBUTTON) && GetCapture() == frame) {
+            if (active == Divider::None) {
+                hover(layout.hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)));
+            } else if ((wParam & MK_LBUTTON) && GetCapture() == frame) {
                 dragTo(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             }
             return 0;
@@ -286,6 +318,7 @@ struct Editor
             break;
         case WM_CAPTURECHANGED:
             active = Divider::None;
+            InvalidateRect(frame, nullptr, FALSE);
             return 0;
         case WM_COMMAND:
             if (LOWORD(wParam) == IDM_FILE_CLOSE) {
@@ -295,6 +328,7 @@ struct Editor
             break;
         case WM_DESTROY:
             navigation.detach();
+            viewport = nullptr;
             if (renderer) {
                 SDL_DestroyRenderer(renderer);
                 renderer = nullptr;

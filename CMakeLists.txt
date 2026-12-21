@@ -28,6 +28,9 @@ target_sources(TykalMath INTERFACE src/math/Angles.h src/math/Vector.h)
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/editor/Theme.h
+    src/editor/WinTheme.h
+    src/editor/WinTheme.cpp
     src/editor/Axes.cpp
     src/editor/Axes.h
     src/editor/Camera.cpp
@@ -37,7 +40,7 @@ add_executable(TykalEditor WIN32
     src/editor/Layout.cpp
     src/editor/Layout.h
     resources/Editor.rc)
-target_link_libraries(TykalEditor PRIVATE comctl32 uxtheme)
+target_link_libraries(TykalEditor PRIVATE comctl32 uxtheme dwmapi)
 
 # Both programs share an output folder and one copy of SDL3.dll.
 set(bin_dir "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")

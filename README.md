@@ -7,6 +7,10 @@ This first version contains two separate Windows x64 applications. Both use C++1
 
 The panels start empty. The two right panels share a width. Divider settings last until the editor closes. The game and editor can run at the same time.
 
+## Editor appearance
+
+The editor uses a dark theme by default. Use the named colors in [Theme.h](src/editor/Theme.h) for new controls and viewport surfaces. Keep Win32 drawing, menu styling and Windows high-contrast handling in [WinTheme.cpp](src/editor/WinTheme.cpp). The game has its own rendering settings.
+
 ## Editor viewport
 
 The camera starts facing the world origin. Three lines extend **0.5 metres** from the origin along positive X (red), Y (green) and Z (blue). Y is up. The lines stay in the world, so they can move off screen as you fly around.

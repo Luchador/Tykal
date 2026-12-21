@@ -1,4 +1,5 @@
 #include "Axes.h"
+#include "Theme.h"
 
 #include "math/Vector.h"
 
@@ -11,7 +12,7 @@ bool drawAxes(SDL_Renderer* renderer, const Camera& camera, float thickness)
     int width, height;
     if (!SDL_GetRenderOutputSize(renderer, &width, &height) ||
         !SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND) ||
-        !SDL_SetRenderDrawColor(renderer, 35, 40, 48, 255) || !SDL_RenderClear(renderer)) {
+        !SDL_SetRenderDrawColor(renderer, theme::viewport.r, theme::viewport.g, theme::viewport.b, 255) || !SDL_RenderClear(renderer)) {
         return false;
     }
 
