@@ -21,6 +21,7 @@ public:
     void apply(HWND frame, HWND browser, HWND outliner, HWND properties);
     void paintHeading(const DRAWITEMSTRUCT& item, PanelIcon icon, HFONT font, int dpi) const;
     void paintDivider(HDC dc, const RECT& rect, bool handle, bool active = false) const;
+    void paintMenuEdge(HWND frame) const;
     bool measureMenu(HWND frame, MEASUREITEMSTRUCT& item, int dpi) const;
     bool paintMenu(const DRAWITEMSTRUCT& item, int dpi) const;
     LRESULT menuKey(HMENU menu, wchar_t key) const;

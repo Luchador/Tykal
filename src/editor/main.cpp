@@ -246,6 +246,16 @@ struct Editor
                 style.apply(frame, browser.body, outliner.body, properties.body);
             }
             break;
+        case WM_NCPAINT:
+        case WM_NCACTIVATE:
+        case WM_EXITMENULOOP: {
+            const LRESULT result = DefWindowProcW(frame, message, wParam, lParam);
+            // WM_NCACTIVATE with -1 explicitly suppresses non-client painting.
+            if (message != WM_NCACTIVATE || lParam != -1) {
+                style.paintMenuEdge(frame);
+            }
+            return result;
+        }
         case WM_MENUCHAR:
             if (!(HIWORD(wParam) & MF_SYSMENU)) {
                 return style.menuKey(reinterpret_cast<HMENU>(lParam), LOWORD(wParam));

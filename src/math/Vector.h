@@ -63,12 +63,15 @@ inline double distance(Vec3 a, Vec3 b) { return length(b - a); }
 inline Vec2 normalized(Vec2 v)
 {
     const double magnitude = length(v);
+
     return magnitude == 0 ? Vec2{} : v / magnitude;
 }
 
 inline Vec3 normalized(Vec3 v)
 {
     const double magnitude = length(v);
+
+    // Vec3{} initializes a zero vector, where all components are initialized to 0.
     return magnitude == 0 ? Vec3{} : v / magnitude;
 }
 

@@ -201,6 +201,30 @@ const WinTheme::Entry* WinTheme::findEntry(ULONG_PTR data) const
     return nullptr;
 }
 
+void WinTheme::paintMenuEdge(HWND frame) const
+{
+    if (highContrast || !bar || !GetMenu(frame) || IsIconic(frame)) {
+        return;
+    }
+
+    // Windows draws a one-pixel separator outside the owner-drawn menu.
+    // Locate it from the client origin, independent of DPI and frame borders.
+    RECT window{}, client{};
+    POINT origin{};
+    if (!GetWindowRect(frame, &window) || !GetClientRect(frame, &client) ||
+        !ClientToScreen(frame, &origin) || IsRectEmpty(&client)) {
+        return;
+    }
+
+    const LONG left = origin.x - window.left;
+    const LONG bottom = origin.y - window.top;
+    const RECT edge{left, bottom - 1, left + client.right, bottom};
+    if (HDC dc = GetWindowDC(frame)) {
+        FillRect(dc, &edge, bar);
+        ReleaseDC(frame, dc);
+    }
+}
+
 bool WinTheme::measureMenu(HWND frame, MEASUREITEMSTRUCT& item, int dpi) const
 {
     const Entry* entry = findEntry(item.itemData);
