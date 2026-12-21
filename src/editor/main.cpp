@@ -1,5 +1,6 @@
 #include "Axes.h"
 #include "Layout.h"
+#include "LevelDocument.h"
 #include "Navigation.h"
 #include "Resource.h"
 #include "WinTheme.h"
@@ -54,6 +55,7 @@ struct Editor
     SDL_Window* view = nullptr;
     SDL_Renderer* renderer = nullptr;
     Navigation navigation;
+    LevelDocument document;
     WinTheme style;
     Divider hovered = Divider::None;
     Panel browser;
@@ -330,7 +332,19 @@ struct Editor
             active = Divider::None;
             InvalidateRect(frame, nullptr, FALSE);
             return 0;
+        case WM_CLOSE:
+            navigation.cancel();
+            if (!document.confirmChanges(frame, navigation.camera)) return 0;
+            break;
         case WM_COMMAND:
+            if (LOWORD(wParam) == IDM_FILE_NEW || LOWORD(wParam) == IDM_FILE_OPEN ||
+                LOWORD(wParam) == IDM_FILE_SAVE) {
+                navigation.cancel();
+                document.command(frame, LOWORD(wParam), navigation.camera);
+                navigation.dirty = true;
+                SetFocus(viewport);
+                return 0;
+            }
             if (LOWORD(wParam) == IDM_FILE_CLOSE) {
                 SendMessageW(frame, WM_CLOSE, 0, 0);
                 return 0;
@@ -419,11 +433,17 @@ bool runEditor()
         return false;
     }
 
+    HACCEL keys = LoadAcceleratorsW(instance, MAKEINTRESOURCEW(IDR_SHORTCUTS));
     MSG msg{};
     int status;
     while ((status = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+        if (!keys || !TranslateAcceleratorW(hwnd, keys, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (editor.view && editor.navigation.dirty) {
+            editor.document.updateTitle(hwnd, editor.navigation.camera);
+        }
 
         SDL_Event event;
         bool redraw = editor.navigation.dirty;

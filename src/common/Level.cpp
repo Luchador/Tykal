@@ -1,0 +1,131 @@
+#include "Level.h"
+#include "math/Angles.h"
+
+#include <chrono>
+#include <cmath>
+#include <cwctype>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <stdexcept>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace tykal
+{
+namespace fs = std::filesystem;
+
+namespace
+{
+void validate(const Level& level)
+{
+    const auto& eye = level.editorEye;
+    if (!std::isfinite(eye.x) || !std::isfinite(eye.y) || !std::isfinite(eye.z) ||
+        !std::isfinite(level.editorYaw) || !std::isfinite(level.editorPitch) ||
+        std::abs(level.editorPitch) > math::radians(89)) {
+        throw std::runtime_error("Invalid camera coordinates or angles.");
+    }
+}
+
+std::wstring uppercase(std::wstring text)
+{
+    for (auto& c : text) c = std::towupper(c);
+    return text;
+}
+}
+
+std::wstring levelFilename(std::wstring name)
+{
+    if (name.size() >= 4 && uppercase(name.substr(name.size() - 4)) == L".LVL") {
+        name.resize(name.size() - 4);
+    }
+    if (name.empty() || name.size() > 251 || name.front() == L' ' || name.back() == L' ' ||
+        name.back() == L'.' || name.find_first_of(L"<>:\"/\\|?*") != std::wstring::npos) {
+        throw std::invalid_argument("Enter a valid level name without a folder path.");
+    }
+    for (auto c : name) {
+        if (c < 32) throw std::invalid_argument("Invalid character in level name.");
+    }
+    auto base = uppercase(name.substr(0, name.find(L'.')));
+    while (!base.empty() && base.back() == L' ') base.pop_back();
+    if (base == L"CON" || base == L"PRN" || base == L"AUX" || base == L"NUL" ||
+        base == L"CONIN$" || base == L"CONOUT$" ||
+        (base.size() == 4 && (base.substr(0, 3) == L"COM" || base.substr(0, 3) == L"LPT") &&
+         std::wstring(L"0123456789\u00b9\u00b2\u00b3").find(base.back()) != std::wstring::npos)) {
+        throw std::invalid_argument("This name is reserved by Windows.");
+    }
+    return name + L".lvl";
+}
+
+Level readLevel(const fs::path& file)
+{
+    std::ifstream input(file);
+    input.imbue(std::locale::classic());
+    if (!input) throw std::runtime_error("Could not open the level file.");
+    std::string magic, tag;
+    int version;
+    if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
+        throw std::runtime_error("This is not a Tykal level.");
+    }
+    if (version != 1) throw std::runtime_error("Unsupported level format version.");
+
+    Level result{};
+    auto& eye = result.editorEye;
+    if (!(input >> std::setw(32) >> tag >> eye.x >> eye.y >> eye.z >>
+          result.editorYaw >> result.editorPitch) || tag != "editor_camera") {
+        throw std::runtime_error("Missing or invalid editor camera.");
+    }
+    input >> std::ws;
+    if (input.bad() || !input.eof()) throw std::runtime_error("Unexpected level data.");
+    validate(result);
+    return result;
+}
+
+void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
+{
+    validate(level);
+    const auto directory = file.parent_path();
+    if (!directory.empty()) fs::create_directories(directory);
+    // Stage beside the destination. Never truncate an existing level during a save.
+    const auto stage = directory / (".saving-" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(stage)) throw std::runtime_error("Could not stage the level. Please retry.");
+    const auto temp = stage / "level.tmp";
+    std::error_code ignored;
+    try {
+        std::ofstream out(temp, std::ios::binary);
+        out.imbue(std::locale::classic());
+        out << std::setprecision(std::numeric_limits<double>::max_digits10)
+            << "TYKAL_LEVEL 1\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
+        out.close();
+        if (!out) throw std::runtime_error("Failed to write the level data.");
+#ifdef _WIN32
+        const DWORD flags = MOVEFILE_WRITE_THROUGH |
+                            (mode == SaveMode::Replace ? MOVEFILE_REPLACE_EXISTING : 0);
+        if (!MoveFileExW(temp.c_str(), file.c_str(), flags)) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
+                throw std::runtime_error("A level with that name already exists.");
+            }
+            throw std::system_error(int(error), std::system_category(), "Could not save level");
+        }
+#else
+        if (mode == SaveMode::Create) {
+            fs::create_hard_link(temp, file);
+            fs::remove(temp, ignored);
+        } else {
+            fs::rename(temp, file);
+        }
+#endif
+    } catch (...) {
+        fs::remove(temp, ignored);
+        fs::remove(stage, ignored);
+        throw;
+    }
+    fs::remove(stage, ignored);
+}
+}

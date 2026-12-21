@@ -7,6 +7,22 @@ This first version contains two separate Windows x64 applications. Both use C++1
 
 The panels start empty. The two right panels share a width. Divider settings last until the editor closes. The game and editor can run at the same time.
 
+## Working with levels
+
+The editor starts with an untitled view. Source levels live in `assets/levels` at the project root. Commit the individual `.lvl` files to Git to share them.
+
+| File command | Shortcut | Action |
+| --- | --- | --- |
+| New Level | Ctrl+N | Name and create a blank level at the starting camera position. The editor adds `.lvl` automatically and rejects duplicate names. |
+| Open Level | Ctrl+O | Search the list by filename, then double-click a level or select it and choose Open. |
+| Save | Ctrl+S | Save the active view. The first save of an untitled view asks for a name. |
+
+The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
+
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. Version 1 is a text file with a `TYKAL_LEVEL 1` header and an `editor_camera` record containing X, Y, Z in metres followed by yaw and pitch in radians. The camera is editor state. There are no scene objects or player spawn points yet.
+
+When launched from a build inside the repository, the editor locates the source folder from the executable path. For an external build, launch from the repository or one of its subfolders. A standalone copy outside a checkout uses `assets/levels` beside the executable.
+
 ## Editor appearance
 
 The editor uses a dark theme by default. Use the named colors in [Theme.h](src/editor/Theme.h) for new controls and viewport surfaces. Keep Win32 drawing, menu styling and Windows high-contrast handling in [WinTheme.cpp](src/editor/WinTheme.cpp). The game has its own rendering settings.
@@ -158,6 +174,8 @@ cmake --build build-ninja
 | --- | --- |
 | `src/game/main.cpp` | SDL3 game window and event loop |
 | `src/editor/main.cpp` | Win32 controls, mouse capture, DPI changes and SDL3 viewport |
+| `src/common/Level.cpp` | Versioned source level format, filename validation and safe file replacement |
+| `src/editor/LevelDocument.cpp` | Level dialogs, project folder discovery and unsaved changes |
 | `src/editor/Layout.cpp` | Panel sizes, divider hit testing and drag limits |
 | `src/editor/Navigation.cpp` | Viewport focus, mouse look and movement input |
 | `src/editor/Camera.cpp` | Camera orientation, movement, perspective and clipping |
@@ -189,11 +207,11 @@ constexpr double verticalFov = math::radians(60);
 
 ## Tests
 
-After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement and projection.
+After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement, projection and level file handling.
 
 ```powershell
 cmake -S . -B build -DTYKAL_BUILD_TESTS=ON
-cmake --build build --target MathTests LayoutTests CameraTests --config Release
+cmake --build build --target MathTests LayoutTests CameraTests LevelTests --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 

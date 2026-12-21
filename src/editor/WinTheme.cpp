@@ -23,6 +23,18 @@ void fill(HDC dc, RECT rect, COLORREF color)
     SetDCBrushColor(dc, previous);
 }
 
+void applyCaption(HWND frame, bool highContrast)
+{
+    // Windows 11 DWM attributes, also usable when compiling with an older SDK.
+    constexpr DWORD immersiveDark = 20, captionColor = 35, textColor = 36;
+    const BOOL dark = !highContrast;
+    const COLORREF caption = highContrast ? 0xFFFFFFFFu : rgb(theme::chrome);
+    const COLORREF title = highContrast ? 0xFFFFFFFFu : rgb(theme::text);
+    DwmSetWindowAttribute(frame, immersiveDark, &dark, sizeof(dark));
+    DwmSetWindowAttribute(frame, captionColor, &caption, sizeof(caption));
+    DwmSetWindowAttribute(frame, textColor, &title, sizeof(title));
+}
+
 void setListColors(HWND list, COLORREF background, COLORREF text)
 {
     ListView_SetBkColor(list, background);
@@ -83,6 +95,62 @@ WinTheme::~WinTheme()
     if (popup) DeleteObject(popup);
 }
 
+void WinTheme::styleDialog(HWND dialog)
+{
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    const bool system = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+                        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+    applyCaption(dialog, system);
+    if (system) {
+        SetPropW(dialog, L"TykalHighContrast", reinterpret_cast<HANDLE>(1));
+    } else {
+        for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+            SetWindowTheme(child, L"DarkMode_Explorer", nullptr);
+        }
+    }
+}
+
+INT_PTR WinTheme::paintDialog(UINT message, WPARAM wp, LPARAM lp)
+{
+    if (message == WM_DRAWITEM) {
+        const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+        if (item.CtlType != ODT_BUTTON) return FALSE;
+        HDC dc = item.hDC;
+        const int saved = SaveDC(dc);
+        const bool system = GetPropW(GetParent(item.hwndItem), L"TykalHighContrast") != nullptr;
+        const bool disabled = item.itemState & ODS_DISABLED;
+        const bool active = item.itemState & ODS_SELECTED;
+        const auto base = item.CtlID == IDOK && !disabled ? theme::selection : theme::hover;
+        RECT rect = item.rcItem;
+        fill(dc, rect, system ? GetSysColor(COLOR_BTNFACE) : rgb(active ? theme::grip : base));
+        SetTextColor(dc, system ? GetSysColor(COLOR_BTNTEXT) : rgb(disabled ? theme::muted : theme::text));
+        SetBkMode(dc, TRANSPARENT);
+        wchar_t text[64]{};
+        GetWindowTextW(item.hwndItem, text, 64);
+        DrawTextW(dc, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if (item.itemState & ODS_FOCUS) {
+            InflateRect(&rect, -3, -3);
+            DrawFocusRect(dc, &rect);
+        }
+        RestoreDC(dc, saved);
+        return TRUE;
+    }
+    if (message != WM_CTLCOLORDLG && message != WM_CTLCOLORSTATIC &&
+        message != WM_CTLCOLOREDIT && message != WM_CTLCOLORLISTBOX) return FALSE;
+
+    HWND control = reinterpret_cast<HWND>(lp);
+    HWND dialog = message == WM_CTLCOLORDLG ? control : GetParent(control);
+    if (GetPropW(dialog, L"TykalHighContrast")) return FALSE;
+    HDC dc = reinterpret_cast<HDC>(wp);
+    const auto bg = rgb(message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX ?
+                        theme::chrome : theme::panel);
+    SetTextColor(dc, rgb(theme::text));
+    SetBkColor(dc, bg);
+    SetDCBrushColor(dc, bg);
+    return reinterpret_cast<INT_PTR>(GetStockObject(DC_BRUSH));
+}
+
 void WinTheme::initialize(HWND frame)
 {
     bar = CreateSolidBrush(rgb(theme::chrome));
@@ -132,14 +200,7 @@ void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties)
     highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
                    (contrast.dwFlags & HCF_HIGHCONTRASTON);
 
-    // Windows 11 DWM attributes, also usable when compiling with an older SDK.
-    constexpr DWORD immersiveDark = 20, captionColor = 35, textColor = 36;
-    const BOOL dark = !highContrast;
-    const COLORREF caption = highContrast ? 0xFFFFFFFFu : rgb(theme::chrome);
-    const COLORREF title = highContrast ? 0xFFFFFFFFu : rgb(theme::text);
-    DwmSetWindowAttribute(frame, immersiveDark, &dark, sizeof(dark));
-    DwmSetWindowAttribute(frame, captionColor, &caption, sizeof(caption));
-    DwmSetWindowAttribute(frame, textColor, &title, sizeof(title));
+    applyCaption(frame, highContrast);
 
     for (HWND control : {browser, outliner, properties}) {
         SetWindowTheme(control, highContrast ? nullptr : L"DarkMode_Explorer", nullptr);
@@ -262,7 +323,12 @@ bool WinTheme::paintMenu(const DRAWITEMSTRUCT& item, int dpi) const
     if (item.itemState & ODS_NOACCEL) flags |= DT_HIDEPREFIX;
     if (entry->top) flags |= DT_CENTER;
     else rect.left += pixels(12, dpi);
-    DrawTextW(dc, entry->label.c_str(), -1, &rect, flags);
+    const auto tab = entry->label.find(L'\t');
+    if (tab != std::wstring::npos) {
+        rect.right -= pixels(12, dpi);
+        DrawTextW(dc, entry->label.c_str() + tab + 1, -1, &rect, flags | DT_RIGHT);
+    }
+    DrawTextW(dc, entry->label.c_str(), tab == std::wstring::npos ? -1 : int(tab), &rect, flags);
     RestoreDC(dc, saved);
     return true;
 }

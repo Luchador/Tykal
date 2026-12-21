@@ -28,6 +28,10 @@ target_sources(TykalMath INTERFACE src/math/Angles.h src/math/Vector.h)
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/common/Level.cpp
+    src/common/Level.h
+    src/editor/LevelDocument.cpp
+    src/editor/LevelDocument.h
     src/editor/Theme.h
     src/editor/WinTheme.h
     src/editor/WinTheme.cpp
@@ -70,7 +74,7 @@ endforeach()
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT TykalEditor)
 
-option(TYKAL_BUILD_TESTS "Build math, layout and camera tests" OFF)
+option(TYKAL_BUILD_TESTS "Build math, layout, camera and level tests" OFF)
 if(TYKAL_BUILD_TESTS)
     enable_testing()
     add_executable(LayoutTests tests/LayoutTests.cpp src/editor/Layout.cpp)
@@ -78,13 +82,17 @@ if(TYKAL_BUILD_TESTS)
     add_executable(MathTests tests/MathTests.cpp)
     target_link_libraries(CameraTests PRIVATE TykalMath)
     target_link_libraries(MathTests PRIVATE TykalMath)
-    foreach(test IN ITEMS LayoutTests CameraTests MathTests)
+    add_executable(LevelTests tests/LevelTests.cpp src/common/Level.cpp src/editor/Camera.cpp)
+    target_link_libraries(LevelTests PRIVATE TykalMath)
+    target_compile_definitions(LevelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    foreach(test IN ITEMS LayoutTests CameraTests MathTests LevelTests)
         target_include_directories(${test} PRIVATE src)
         target_compile_features(${test} PRIVATE cxx_std_17)
         if(MINGW)
             target_link_options(${test} PRIVATE -static)
         endif()
     endforeach()
+    add_test(NAME Level COMMAND LevelTests)
     add_test(NAME Math COMMAND MathTests)
     add_test(NAME Camera COMMAND CameraTests)
     add_test(NAME Layout COMMAND LayoutTests)

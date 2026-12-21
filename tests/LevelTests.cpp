@@ -1,0 +1,93 @@
+#include "common/Level.h"
+#include "editor/Camera.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+
+namespace
+{
+void check(bool ok, const char* message)
+{
+    if (!ok) throw std::runtime_error(message);
+}
+
+template<class Operation>
+void expectError(Operation operation)
+{
+    try {
+        operation();
+    } catch (const std::exception&) {
+        return;
+    }
+    throw std::runtime_error("Expected a level error");
+}
+
+void test(const fs::path& root)
+{
+    using namespace tykal;
+    check(levelFilename(L"The Library") == L"The Library.lvl", "Extension missing");
+    check(levelFilename(L"Hall.v2.LVL") == L"Hall.v2.lvl", "Extension duplicated");
+    check(levelFilename(L"\u6c34") == L"\u6c34.lvl", "Unicode was lost");
+    for (const auto* invalid : {L"", L".lvl", L"..", L"../room", L"..\\room", L"X:room",
+                                L"name*", L"hall.", L"room ", L" ", L"aux", L"CoM1.note", L"NUL.lvl"}) {
+        expectError([&] { levelFilename(invalid); });
+    }
+
+    const auto folder = root / "assets" / "levels";
+    const auto path = folder / "Gallery.lvl";
+    editor::Camera camera;
+    camera.look(17, -23);
+    camera.move(1, 1, 0, 0.347);
+    const Level first{camera.position(), camera.yawRadians(), camera.pitchRadians()};
+    writeLevel(path, first, SaveMode::Create);
+    const auto loaded = readLevel(path);
+    check(camera.sameView(editor::Camera(loaded.editorEye, loaded.editorYaw, loaded.editorPitch)),
+          "Camera failed to round-trip");
+
+    const Level second{{-3.25, 11, 0}, 0.125, -0.25};
+    expectError([&] { writeLevel(path, second, SaveMode::Create); });
+    check(readLevel(path).editorYaw == first.editorYaw, "Duplicate replaced original");
+    writeLevel(folder / "Neighbor.lvl", first, SaveMode::Create);
+    writeLevel(path, second, SaveMode::Replace);
+    check(readLevel(path).editorYaw == second.editorYaw, "Replacement failed");
+    check(readLevel(folder / "Neighbor.lvl").editorYaw == first.editorYaw, "Wrong file changed");
+    check(std::distance(fs::directory_iterator(folder), fs::directory_iterator{}) == 2,
+          "Temporary files left behind");
+
+    auto invalid = second;
+    invalid.editorPitch = std::numeric_limits<double>::quiet_NaN();
+    expectError([&] { writeLevel(path, invalid, SaveMode::Replace); });
+    check(readLevel(path).editorYaw == second.editorYaw, "Invalid save changed original");
+    expectError([&] { readLevel(folder / "missing.lvl"); });
+    for (const auto* text : {"", "TYKAL_LEVEL 2\neditor_camera 1 2 3 0 0",
+                             "TYKAL_LEVEL 1\neditor_camera 1 2",
+                             "TYKAL_LEVEL 1\neditor_camera 0 0 0 0 4",
+                             "TYKAL_LEVEL 1\neditor_camera 0 0 0 0 0\nunknown"}) {
+        std::ofstream(path) << text;
+        expectError([&] { readLevel(path); });
+    }
+}
+}
+
+int main()
+{
+    const auto root = fs::temp_directory_path() / ("tykal-test-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(root)) return 1;
+    try {
+        test(root);
+        fs::remove_all(root);
+        std::cout << "Level tests passed.\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        fs::remove_all(root);
+        return 1;
+    }
+}

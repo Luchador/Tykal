@@ -16,6 +16,17 @@ class Camera
 public:
     Camera();
 
+    Camera(Vec3 eyePosition, double yawRadians, double pitchRadians)
+        : eye(eyePosition), yaw(yawRadians), pitch(pitchRadians) {}
+    double yawRadians() const { return yaw; }
+    double pitchRadians() const { return pitch; }
+
+    bool sameView(const Camera& other) const
+    {
+        return eye.x == other.eye.x && eye.y == other.eye.y && eye.z == other.eye.z &&
+               yaw == other.yaw && pitch == other.pitch;
+    }
+
     void look(double dx, double dy);
     void move(double forward, double right, double up, double seconds);
     Vec3 position() const { return eye; }

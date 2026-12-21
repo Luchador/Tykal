@@ -17,6 +17,8 @@ public:
     WinTheme& operator=(const WinTheme&) = delete;
     ~WinTheme();
 
+    static void styleDialog(HWND dialog);
+    static INT_PTR paintDialog(UINT message, WPARAM wp, LPARAM lp);
     void initialize(HWND frame);
     void apply(HWND frame, HWND browser, HWND outliner, HWND properties);
     void paintHeading(const DRAWITEMSTRUCT& item, PanelIcon icon, HFONT font, int dpi) const;
