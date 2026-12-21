@@ -9,7 +9,7 @@
                 "--build",
                 "${workspaceFolder}/build",
                 "--config",
-                "Debug",
+                "Release",
                 "--target",
                 "TykalEditor",
                 "--parallel"
@@ -28,7 +28,7 @@
             "label": "Run Tykal Editor",
             "type": "process",
             "dependsOn": "Build Tykal Editor",
-            "command": "${workspaceFolder}/build/bin/Debug/TykalEditor.exe",
+            "command": "${workspaceFolder}/build/bin/Release/TykalEditor.exe",
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -47,7 +47,7 @@
                 "--build",
                 "${workspaceFolder}/build",
                 "--config",
-                "Debug",
+                "Release",
                 "--target",
                 "Tykal",
                 "--parallel"
@@ -66,7 +66,7 @@
             "label": "Run Tykal",
             "type": "process",
             "dependsOn": "Build Tykal",
-            "command": "${workspaceFolder}/build/bin/Debug/Tykal.exe",
+            "command": "${workspaceFolder}/build/bin/Release/Tykal.exe",
             "options": {
                 "cwd": "${workspaceFolder}"
             },

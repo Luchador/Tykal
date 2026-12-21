@@ -124,16 +124,16 @@ If you installed CMake elsewhere, update both `cmake.cmakePath` and the two buil
 Run these commands from the Command Palette (**Ctrl+Shift+P**) in order.
 
 1. **CMake: Select a Kit** — choose the Visual Studio 2026 **amd64** or **x64** kit. If it is missing, run **CMake: Scan for Kits** first.
-2. **CMake: Select Variant** — choose **Debug**.
+2. **CMake: Select Variant** — choose **Release**.
 3. **CMake: Configure** — wait for generation to finish. If the build directory was configured with another generator or compiler, use **CMake: Delete Cache and Reconfigure** instead.
 4. **CMake: Set Build Target** — choose **ALL_BUILD** or **all**.
 5. **CMake: Build** — build the game and editor.
 
-The first build creates `Tykal.exe`, `TykalEditor.exe` and `SDL3.dll` in `build\bin\Debug`. Keep the DLL beside both executables.
+The first build creates `Tykal.exe`, `TykalEditor.exe` and `SDL3.dll` in `build\bin\Release`. Keep the DLL beside both executables.
 
 ### 4. Build and launch from VS Code
 
-Run **Tasks: Run Task** from the Command Palette, then choose **Run Tykal Editor** or **Run Tykal**. Each task builds its own target in **Debug** before launching it, regardless of the variant selected in CMake Tools.
+Run **Tasks: Run Task** from the Command Palette, then choose **Run Tykal Editor** or **Run Tykal**. Each task builds its own target in **Release** before launching it, regardless of the variant selected in CMake Tools.
 
 | Shortcut | Task | Executable |
 | --- | --- | --- |
@@ -161,7 +161,7 @@ To enable these shortcuts, open **Preferences: Open Keyboard Shortcuts (JSON)** 
 
 Save the file, then open a source file such as `src/editor/main.cpp` and press **F5** or **F6**. The bindings apply when the active file is under a folder named `Tykal` and no debugging session is active. If you renamed the checkout, change `Tykal` in both `when` expressions to match the folder name.
 
-Both tasks launch without attaching a debugger. To use breakpoints, choose **CMake: Set Launch/Debug Target**, select `TykalEditor` or `Tykal`, then run **CMake: Debug**. Close the running copy of an application before rebuilding it so Windows can replace its executable.
+Both tasks launch without attaching a debugger. To use breakpoints, switch to **Debug** with **CMake: Select Variant**, choose **CMake: Set Launch/Debug Target**, select `TykalEditor` or `Tykal`, then run **CMake: Debug**. Close the running copy of an application before rebuilding it so Windows can replace its executable.
 
 ## PowerShell quick reference
 
@@ -169,21 +169,21 @@ These commands also work independently of VS Code. Configure once per checkout, 
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-cmake --build build --config Debug --parallel
+cmake --build build --config Release --parallel
 
 # Launch either application or both
-Start-Process .\build\bin\Debug\TykalEditor.exe
-Start-Process .\build\bin\Debug\Tykal.exe
+Start-Process .\build\bin\Release\TykalEditor.exe
+Start-Process .\build\bin\Release\Tykal.exe
 ```
 
 To build a single target, use one of the following commands.
 
 ```powershell
-cmake --build build --config Debug --target TykalEditor --parallel
-cmake --build build --config Debug --target Tykal --parallel
+cmake --build build --config Release --target TykalEditor --parallel
+cmake --build build --config Release --target Tykal --parallel
 ```
 
-For an optimized build, run `cmake --build build --config Release --parallel` or double-click `build.bat` after configuring the project. The executables and SDL3 runtime go into `build\bin\Release`.
+You can also double-click `build.bat` to build Release after configuring the project. For a Debug build, run `cmake --build build --config Debug --parallel`. The Debug executables and SDL3 runtime go into `build\bin\Debug`.
 
 ### Optional Ninja build
 
