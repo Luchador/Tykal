@@ -7,7 +7,7 @@ namespace editor
 {
 namespace
 {
-constexpr int minPanelWidth = 156;
+constexpr int minPanelWidth = 192;
 constexpr int minViewportWidth = 224;
 constexpr int minPanelHeight = 96;
 constexpr int dividerSize = 6;

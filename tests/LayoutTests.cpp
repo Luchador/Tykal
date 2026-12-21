@@ -22,7 +22,7 @@ void checkBounds(const Layout& l)
     check(l.leftWidth + l.viewportWidth() + l.rightWidth + 2 * l.gap == l.width, "Horizontal gap");
     if (l.width >= pixels(640, l.dpi)) {
         check(l.viewportWidth() >= pixels(224, l.dpi), "Viewport too narrow");
-        check(l.leftWidth >= pixels(156, l.dpi) && l.rightWidth >= pixels(156, l.dpi), "Sidebar too narrow");
+        check(l.leftWidth >= pixels(192, l.dpi) && l.rightWidth >= pixels(192, l.dpi), "Sidebar too narrow");
     }
 }
 }

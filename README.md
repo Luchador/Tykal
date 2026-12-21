@@ -5,7 +5,17 @@ This first version contains two separate Windows x64 applications. Both use C++1
 - **Tykal.exe** opens a resizable game window with a blank charcoal view.
 - **TykalEditor.exe** opens a native Windows editor. Drag the vertical dividers to change the Content Browser and right column widths. Drag the horizontal divider to change the height of Scene Outliner and Properties. Use **File → Close** or **Alt+F4** to exit.
 
-The panels start empty. The two right panels share a width. Divider settings last until the editor closes. The game and editor can run at the same time.
+The two right panels share a width. Divider settings last until the editor closes. The game and editor can run at the same time.
+
+## Content Browser
+
+**Models** opens by default. Right-click empty space in the list and choose **Import Model...**, then select a self-contained glTF 2.0 Binary (`.glb`) file. The editor validates the model and copies the original file to `assets/models`. If another file already has the same name, rename the incoming model before importing. Commit imported files to share them with other checkouts.
+
+On startup the editor scans the top level of `assets/models` and generates thumbnails from the geometry. Switching back to Models also refreshes the list. A standalone copy outside the source tree uses the assets folder beside the executable, just like levels.
+
+In Blender, export with **+Y Up** and mesh compression disabled. Embed all images. Previews use neutral shading and the default scene's static node transforms. They omit textures, animation, skinning and morph deformation. Draco, Meshopt and sparse position or index data are unsupported.
+
+**Textures** and **Particles** are empty for now. Importing a model adds it to the asset library. Placement in a level is a separate future step.
 
 ## Working with levels
 
@@ -176,6 +186,10 @@ cmake --build build-ninja
 | `src/editor/main.cpp` | Win32 controls, mouse capture, DPI changes and SDL3 viewport |
 | `src/common/Level.cpp` | Versioned source level format, filename validation and safe file replacement |
 | `src/editor/LevelDocument.cpp` | Level dialogs, project folder discovery and unsaved changes |
+| `src/editor/ContentBrowser.cpp` | Browser tabs, model picker and preview queue |
+| `src/common/Model.cpp` | GLB geometry, discovery and import |
+| `src/editor/ModelThumbnail.cpp` | Y-up software preview renderer |
+| `src/editor/AssetPaths.cpp` | Shared project asset directory lookup |
 | `src/editor/Layout.cpp` | Panel sizes, divider hit testing and drag limits |
 | `src/editor/Navigation.cpp` | Viewport focus, mouse look and movement input |
 | `src/editor/Camera.cpp` | Camera orientation, movement, perspective and clipping |
@@ -207,12 +221,14 @@ constexpr double verticalFov = math::radians(60);
 
 ## Tests
 
-After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement, projection and level file handling.
+After using the Visual Studio build above, run these commands to check vector math, panel layout, DPI scaling, camera movement, projection, level files, model imports and thumbnail rendering.
 
 ```powershell
 cmake -S . -B build -DTYKAL_BUILD_TESTS=ON
-cmake --build build --target MathTests LayoutTests CameraTests LevelTests --config Release
+cmake --build build --target MathTests LayoutTests CameraTests LevelTests ModelTests --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
 SDL is provided by the [SDL project](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) under the [zlib license](third_party/SDL3/LICENSE.txt). The Windows headers, DLL and Visual C++ import library come from its VC development archive. The MinGW import library comes from the matching MinGW archive.
+
+The bundled [cgltf 1.15](https://github.com/jkuhlmann/cgltf/tree/v1.15) parser includes jsmn. Both MIT notices are in [cgltf.h](third_party/cgltf/cgltf.h).

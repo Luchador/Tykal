@@ -1,3 +1,4 @@
+#include "ContentBrowser.h"
 #include "Axes.h"
 #include "Layout.h"
 #include "LevelDocument.h"
@@ -59,6 +60,7 @@ struct Editor
     WinTheme style;
     Divider hovered = Divider::None;
     Panel browser;
+    ContentBrowser content;
     Panel outliner;
     Panel properties;
     HFONT headingFont = nullptr;
@@ -98,7 +100,7 @@ struct Editor
         const int header = pixels(33, dpi);
         const int right = layout.rightX();
         const int bottom = layout.propertiesY();
-        browser.place(0, 0, layout.leftWidth, layout.height, header);
+        content.place(browser.heading, layout.leftWidth, layout.height, header, dpi);
         outliner.place(right, 0, layout.rightWidth, layout.outlinerHeight, header);
         properties.place(right, bottom, layout.rightWidth, layout.height - bottom, header);
         MoveWindow(viewport, layout.viewportX(), 0, layout.viewportWidth(), layout.height, TRUE);
@@ -108,7 +110,7 @@ struct Editor
     bool createChildren()
     {
         updateDpi(GetDpiForWindow(frame));
-        if (!browser.create(frame, L"Content Browser", WC_LISTVIEWW, LVS_ICON | LVS_AUTOARRANGE, 1) ||
+        if (!browser.create(frame, L"Content Browser", WC_LISTVIEWW, LVS_ICON | LVS_AUTOARRANGE | LVS_SHAREIMAGELISTS, 1) ||
             !outliner.create(frame, L"Scene Outliner", WC_TREEVIEWW, TVS_HASBUTTONS | TVS_LINESATROOT, 2) ||
             !properties.create(frame, L"Properties", WC_LISTVIEWW, LVS_REPORT | LVS_NOCOLUMNHEADER, 3)) {
             return SDL_SetError("Could not create the editor panels (Windows error %lu).", GetLastError());
@@ -116,6 +118,8 @@ struct Editor
 
         style.initialize(frame);
         style.apply(frame, browser.body, outliner.body, properties.body);
+
+        if (!content.create(browser.body, dpi)) return SDL_SetError("Cannot create the Content Browser.");
 
         viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE,
                                    0, 0, 1, 1, frame, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -227,6 +231,7 @@ struct Editor
                 ReleaseCapture();
             }
             updateDpi(HIWORD(wParam));
+            if (viewport) content.resizeIcons(dpi);
             if (viewport) {
                 style.apply(frame, browser.body, outliner.body, properties.body);
             }
@@ -273,6 +278,10 @@ struct Editor
         case WM_DRAWITEM: {
             const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
             if (item.CtlType == ODT_MENU && style.paintMenu(item, dpi)) {
+                return TRUE;
+            }
+            if (item.CtlType == ODT_BUTTON) {
+                style.paintTab(item, content.selected(item.CtlID), dpi);
                 return TRUE;
             }
             if (item.CtlType == ODT_STATIC) {
@@ -336,7 +345,25 @@ struct Editor
             navigation.cancel();
             if (!document.confirmChanges(frame, navigation.camera)) return 0;
             break;
+        case WM_TIMER:
+            if (wParam == ContentBrowser::previewTimer) {
+                content.nextPreview();
+                return 0;
+            }
+            break;
+        case WM_NOTIFY: {
+            const auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->hwndFrom == browser.body && header->code == NM_RCLICK) {
+                content.contextMenu(reinterpret_cast<NMITEMACTIVATE*>(lParam)->ptAction, style);
+                return TRUE;
+            }
+            break;
+        }
         case WM_COMMAND:
+            if (LOWORD(wParam) >= IDC_MODELS && LOWORD(wParam) <= IDC_PARTICLES && HIWORD(wParam) == BN_CLICKED) {
+                content.selectTab(LOWORD(wParam));
+                return 0;
+            }
             if (LOWORD(wParam) == IDM_FILE_NEW || LOWORD(wParam) == IDM_FILE_OPEN ||
                 LOWORD(wParam) == IDM_FILE_SAVE) {
                 navigation.cancel();
@@ -351,6 +378,7 @@ struct Editor
             }
             break;
         case WM_DESTROY:
+            content.destroy();
             navigation.detach();
             viewport = nullptr;
             if (renderer) {

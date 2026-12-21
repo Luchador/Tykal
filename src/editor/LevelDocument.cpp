@@ -1,3 +1,4 @@
+#include "AssetPaths.h"
 #include "LevelDocument.h"
 #include "Resource.h"
 #include "WinTheme.h"
@@ -14,36 +15,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-// Find the source tree even when launched by Explorer from build/bin/Debug.
-fs::path levelsDirectory()
-{
-    std::wstring exe(32768, L'\0');
-    const auto count = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
-    if (!count || count == exe.size()) throw std::runtime_error("Cannot locate the editor.");
-    exe.resize(count);
-    const auto bin = fs::path(exe).parent_path();
-    std::error_code ec;
-    for (auto root : {bin, fs::current_path(ec)}) {
-        while (!root.empty()) {
-            if (fs::is_regular_file(root / "CMakeLists.txt", ec) &&
-                fs::is_regular_file(root / "src/editor/main.cpp", ec)) {
-                return root / "assets/levels";
-            }
-            if (root == root.parent_path()) break;
-            root = root.parent_path();
-        }
-    }
-    return bin / "assets/levels";
-}
-
-void showError(HWND owner, const fs::path& path, const std::exception& error)
-{
-    const char* message = error.what();
-    std::wstring text(message, message + std::char_traits<char>::length(message));
-    if (!path.empty()) text += L"\n\n" + path.wstring();
-    MessageBoxW(owner, text.c_str(), L"Tykal Editor", MB_OK | MB_ICONERROR);
-}
-
 enum class Action { Open, New, Save };
 
 struct LevelDialog
@@ -183,7 +154,7 @@ bool LevelDocument::save(HWND frame, const Camera& camera, bool create)
     try {
         const bool first = create || target.empty();
         if (first) {
-            LevelDialog dialog{create ? Action::New : Action::Save, levelsDirectory(), {}, {}};
+            LevelDialog dialog{create ? Action::New : Action::Save, assetsDirectory() / "levels", {}, {}};
             if (!dialog.run(frame)) return false;
             target = dialog.selected;
         }
@@ -219,7 +190,7 @@ void LevelDocument::command(HWND frame, unsigned id, Camera& camera)
     }
     fs::path target;
     try {
-        LevelDialog dialog{Action::Open, levelsDirectory(), {}, {}};
+        LevelDialog dialog{Action::Open, assetsDirectory() / "levels", {}, {}};
         if (!dialog.run(frame)) return;
         target = dialog.selected;
         const auto level = tykal::readLevel(target);

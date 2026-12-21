@@ -1,3 +1,4 @@
+#include "Resource.h"
 #include "WinTheme.h"
 #include "Layout.h"
 
@@ -90,6 +91,7 @@ void drawIcon(HDC dc, PanelIcon icon, int dpi, int y, COLORREF color)
 
 WinTheme::~WinTheme()
 {
+    if (modelMenu) DestroyMenu(modelMenu);
     if (menuFont) DeleteObject(menuFont);
     if (bar) DeleteObject(bar);
     if (popup) DeleteObject(popup);
@@ -156,6 +158,37 @@ void WinTheme::initialize(HWND frame)
     bar = CreateSolidBrush(rgb(theme::chrome));
     popup = CreateSolidBrush(rgb(theme::panel));
     registerMenu(GetMenu(frame), true);
+    modelMenu = CreatePopupMenu();
+    AppendMenuW(modelMenu, MF_STRING, IDM_MODEL_IMPORT, L"&Import Model...");
+    registerMenu(modelMenu, false);
+}
+
+bool WinTheme::modelPopup(HWND frame, POINT point) const
+{
+    return TrackPopupMenuEx(modelMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                            point.x, point.y, frame, nullptr) == IDM_MODEL_IMPORT;
+}
+
+void WinTheme::paintTab(const DRAWITEMSTRUCT& item, bool active, int dpi) const
+{
+    const auto dc = item.hDC;
+    const int saved = SaveDC(dc);
+    RECT area = item.rcItem;
+    const auto background = (item.itemState & ODS_SELECTED) ? theme::selection :
+                            active ? theme::panel : theme::chrome;
+    fill(dc, area, highContrast ? GetSysColor(COLOR_BTNFACE) : rgb(background));
+    if (menuFont) SelectObject(dc, menuFont);
+    SetTextColor(dc, highContrast ? GetSysColor(COLOR_BTNTEXT) : rgb(active ? theme::text : theme::muted));
+    SetBkMode(dc, TRANSPARENT);
+    wchar_t label[32]{};
+    GetWindowTextW(item.hwndItem, label, 32);
+    DrawTextW(dc, label, -1, &area, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS);
+    if (item.itemState & ODS_FOCUS) DrawFocusRect(dc, &area);
+    if (active) {
+        area.top = area.bottom - pixels(2, dpi);
+        fill(dc, area, highContrast ? GetSysColor(COLOR_HIGHLIGHT) : rgb(theme::accent));
+    }
+    RestoreDC(dc, saved);
 }
 
 void WinTheme::registerMenu(HMENU menu, bool top)
@@ -218,6 +251,7 @@ void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties)
     info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
     info.hbrBack = highContrast ? GetSysColorBrush(COLOR_MENU) : popup;
     SetMenuInfo(GetMenu(frame), &info);
+    SetMenuInfo(modelMenu, &info);
     info.fMask = MIM_BACKGROUND;
     info.hbrBack = highContrast ? GetSysColorBrush(COLOR_MENUBAR) : bar;
     SetMenuInfo(GetMenu(frame), &info);

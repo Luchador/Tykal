@@ -25,9 +25,19 @@ target_include_directories(TykalMath INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src"
 target_compile_features(TykalMath INTERFACE cxx_std_17)
 target_sources(TykalMath INTERFACE src/math/Angles.h src/math/Vector.h)
 
+add_library(TykalModels STATIC src/common/Model.cpp src/common/Model.h)
+target_include_directories(TykalModels SYSTEM PRIVATE third_party/cgltf)
+target_link_libraries(TykalModels PUBLIC TykalMath)
+
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/editor/AssetPaths.cpp
+    src/editor/AssetPaths.h
+    src/editor/ContentBrowser.cpp
+    src/editor/ContentBrowser.h
+    src/editor/ModelThumbnail.cpp
+    src/editor/ModelThumbnail.h
     src/common/Level.cpp
     src/common/Level.h
     src/editor/LevelDocument.cpp
@@ -44,7 +54,7 @@ add_executable(TykalEditor WIN32
     src/editor/Layout.cpp
     src/editor/Layout.h
     resources/Editor.rc)
-target_link_libraries(TykalEditor PRIVATE comctl32 uxtheme dwmapi)
+target_link_libraries(TykalEditor PRIVATE TykalModels comdlg32 comctl32 uxtheme dwmapi)
 
 # Both programs share an output folder and one copy of SDL3.dll.
 set(bin_dir "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
@@ -74,7 +84,7 @@ endforeach()
 
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT TykalEditor)
 
-option(TYKAL_BUILD_TESTS "Build math, layout, camera and level tests" OFF)
+option(TYKAL_BUILD_TESTS "Build math, layout, camera, model and level tests" OFF)
 if(TYKAL_BUILD_TESTS)
     enable_testing()
     add_executable(LayoutTests tests/LayoutTests.cpp src/editor/Layout.cpp)
@@ -85,7 +95,11 @@ if(TYKAL_BUILD_TESTS)
     add_executable(LevelTests tests/LevelTests.cpp src/common/Level.cpp src/editor/Camera.cpp)
     target_link_libraries(LevelTests PRIVATE TykalMath)
     target_compile_definitions(LevelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-    foreach(test IN ITEMS LayoutTests CameraTests MathTests LevelTests)
+    add_executable(ModelTests tests/ModelTests.cpp src/editor/ModelThumbnail.cpp)
+    target_link_libraries(ModelTests PRIVATE TykalModels)
+    target_include_directories(ModelTests PRIVATE "${sdl_dir}/include")
+    add_test(NAME Model COMMAND ModelTests)
+    foreach(test IN ITEMS LayoutTests CameraTests MathTests LevelTests ModelTests)
         target_include_directories(${test} PRIVATE src)
         target_compile_features(${test} PRIVATE cxx_std_17)
         if(MINGW)
