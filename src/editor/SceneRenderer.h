@@ -9,7 +9,8 @@ namespace editor
 class SceneRenderer
 {
 public:
-    bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected);
+    bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
+              int highlight = -1);
     int pick(int x, int y, int clientWidth, int clientHeight) const;
     void reset();
 

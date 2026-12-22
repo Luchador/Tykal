@@ -55,7 +55,8 @@ void SceneRenderer::reset()
     owners.clear();
 }
 
-bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected)
+bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
+                         int highlight)
 {
     owners.clear();
     int width, height;
@@ -117,6 +118,12 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         SDL_UnlockTexture(texture);
         if (!SDL_RenderTexture(renderer, texture, nullptr, nullptr)) return false;
     }
-    return drawAxes(renderer, camera, axisWidth) && SDL_RenderPresent(renderer);
+    if (!drawAxes(renderer, camera, axisWidth)) return false;
+    if (selected >= 0 && size_t(selected) < scene.instances().size()) {
+        const auto pivot = scene.instances()[selected].position;
+        const TranslationGizmo gizmo(camera.projection(width, height), pivot, axisWidth / 3.0);
+        if (!drawGizmo(renderer, gizmo, highlight)) return false;
+    }
+    return SDL_RenderPresent(renderer);
 }
 }

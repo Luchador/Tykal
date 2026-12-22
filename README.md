@@ -31,6 +31,18 @@ Left-click a visible model in the viewport or click its **Scene Outliner** row. 
 
 With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
 
+## Moving a model with the gizmo
+
+Select a placement and drag an arrow with the left mouse button. Red moves along world X, green along Y and blue along Z. The active arrow turns amber. The **Position** fields update while you drag. Release to commit or press **Esc** to cancel.
+
+The gizmo sits at the exported origin and keeps a constant screen size. If the origin is outside the viewport or an axis points straight at the camera, move the camera to see the handle.
+
+## Undo and redo
+
+Use **Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**) for placements, deletions, individual Properties edits and gizmo moves. An entire drag is one step. Selection and camera movement stay outside the edit history.
+
+Saving keeps the history. Making a new edit after undo clears the redo steps. Creating or opening a level starts a fresh history. Only the resulting placements and transforms are stored in the level.
+
 ## Editing a model's transform
 
 Select a placement to show nine numeric fields in **Properties**. Each placement keeps its own transform.
@@ -231,10 +243,11 @@ cmake --build build-ninja
 | `src/editor/Camera.cpp` | Camera orientation, movement, perspective and clipping |
 | `src/editor/TransformPanel.cpp` | Numeric properties for the selected model |
 | `src/math/Transform.h` | Local scale, rotation and translation |
-| `src/editor/Scene.cpp` | Placed model instances and shared geometry |
+| `src/editor/Scene.cpp` | Placed model instances, shared geometry and edit history |
 | `src/editor/SceneRenderer.cpp` | Perspective rendering and near-plane clipping |
 | `src/editor/Rasterizer.h` | Depth-tested triangles for the viewport and thumbnails |
-| `src/editor/Axes.cpp` | SDL3 drawing of the world axes |
+| `src/editor/TranslationGizmo.h` | Projected axis handles, hit testing and drag distances |
+| `src/editor/Axes.cpp` | SDL3 drawing of the world axes and translation gizmo |
 | `src/common/Viewport.h` | Game background and shared redraw events |
 | `resources/Editor.rc` | Native menu and command IDs defined in `Resource.h` |
 | `third_party/SDL3` | SDL 3.4.22 x64 DLL, headers, import libraries and license |

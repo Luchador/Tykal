@@ -17,6 +17,10 @@ public:
     void arrange(int dpi, HFONT font);
     void bind(int index);
     void commit();
+    void refreshPosition()
+    {
+        for (int i = 0; i < 3; ++i) format(i);
+    }
     bool handleKey(const MSG& msg);
 
 private:

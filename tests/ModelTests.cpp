@@ -92,6 +92,53 @@ void test(const fs::path& root)
     scene.load(folder, {});
     check(scene.instances().empty() && !scene.mesh(target.filename()), "Stale scene after reload");
 
+    check(!scene.canUndo() && !scene.changed(), "Load did not clear history");
+    scene.add(target, {});
+    check(scene.changed() && scene.canUndo(), "Addition not recorded");
+    scene.undo();
+    check(scene.instances().empty() && !scene.changed(), "Undo placement");
+    check(scene.redo() == 0 && scene.mesh(target.filename()), "Redo placement");
+    scene.markSaved();
+    auto update = scene.instances()[0];
+    scene.beginDrag(0);
+    for (int step = 1; step <= 50; ++step) {
+        update.position.x = step;
+        scene.setTransform(0, update);
+    }
+    scene.endDrag(true);
+    check(scene.undo() == 0 && scene.instances()[0].position.x == 0 && !scene.changed(),
+          "Whole drag should undo in one step");
+    scene.beginDrag(0);
+    scene.setTransform(0, update);
+    scene.endDrag(false);
+    check(!scene.changed() && scene.canRedo() && scene.instances()[0].position.x == 0,
+          "Cancelled drag affected history");
+    scene.redo();
+    check(scene.instances()[0].position.x == 50 && scene.changed(), "Redo drag");
+    update.rotationDegrees.y = 45;
+    update.scale.z = 2;
+    scene.setTransform(0, update);
+    scene.markSaved();
+    scene.undo();
+    check(scene.instances()[0].scale.z == 1 && scene.changed(), "Undo properties");
+    scene.redo();
+    check(scene.instances()[0].rotationDegrees.y == 45 && !scene.changed(), "Saved redo state");
+    scene.undo();
+    scene.erase(0);
+    check(!scene.canRedo() && scene.changed(), "Branch retained stale save point or redo");
+    check(scene.undo() == 0 && scene.mesh(target.filename()) && scene.instances()[0].position.x == 50,
+          "Undo last deletion");
+    scene.redo();
+    check(scene.instances().empty(), "Redo deletion");
+    scene.load(folder, instances);
+    scene.erase(1);
+    scene.undo();
+    check(scene.instances()[1].position.y == 2 && scene.instances()[2].filename == "missing.glb",
+          "Deletion changed row order");
+    scene.erase(2);
+    scene.undo();
+    check(!scene.mesh("missing.glb") && scene.instances().size() == 3, "Missing asset history");
+
     std::vector<double> depth(16);
     int pixels[16]{};
     std::vector<int> owners(16, -1);

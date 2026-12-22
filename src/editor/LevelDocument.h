@@ -11,6 +11,10 @@ class LevelDocument
 {
 public:
     const Scene& scene() const { return current; }
+    void beginDrag(int index) { current.beginDrag(index); }
+    void endDrag(bool accept) { current.endDrag(accept); }
+    int undo() { return current.undo(); }
+    int redo() { return current.redo(); }
     bool place(HWND frame, const std::filesystem::path& model, Vec3 position, const Camera& camera);
     void updateTitle(HWND frame, const Camera& camera);
     bool confirmChanges(HWND frame, const Camera& camera);
@@ -22,7 +26,6 @@ public:
 private:
     std::filesystem::path file;
     Scene current;
-    bool sceneChanged = false;
     Camera saved;
     bool modified = false;
 

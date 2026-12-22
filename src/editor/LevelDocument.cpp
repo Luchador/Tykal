@@ -135,7 +135,6 @@ bool LevelDocument::place(HWND frame, const fs::path& model, Vec3 position, cons
 {
     try {
         current.add(model, position);
-        sceneChanged = true;
         updateTitle(frame, camera);
         return true;
     } catch (const std::exception& error) {
@@ -146,7 +145,7 @@ bool LevelDocument::place(HWND frame, const fs::path& model, Vec3 position, cons
 
 void LevelDocument::updateTitle(HWND frame, const Camera& camera)
 {
-    const bool changed = sceneChanged || !camera.sameView(saved);
+    const bool changed = current.changed() || !camera.sameView(saved);
     if (changed == modified) return;
     modified = changed;
     const auto name = file.empty() ? std::wstring(L"Untitled") : file.filename().wstring();
@@ -157,7 +156,7 @@ void LevelDocument::commit(HWND frame, const fs::path& path, const Camera& camer
 {
     file = path;
     saved = camera;
-    sceneChanged = false;
+    current.markSaved();
     modified = false;
     SetWindowTextW(frame, (file.filename().wstring() + L" - Tykal Editor").c_str());
 }
@@ -186,7 +185,7 @@ bool LevelDocument::save(HWND frame, const Camera& camera, bool create)
 
 bool LevelDocument::confirmChanges(HWND frame, const Camera& camera)
 {
-    if (!sceneChanged && camera.sameView(saved)) return true;
+    if (!current.changed() && camera.sameView(saved)) return true;
     const auto answer = MessageBoxW(frame, L"Save changes to the current level?", L"Tykal Editor",
                                     MB_YESNOCANCEL | MB_ICONQUESTION);
     return answer == IDNO || (answer == IDYES && save(frame, camera, false));
@@ -194,15 +193,12 @@ bool LevelDocument::confirmChanges(HWND frame, const Camera& camera)
 
 bool LevelDocument::setTransform(int index, const tykal::ModelInstance& values)
 {
-    if (!current.setTransform(index, values)) return false;
-    sceneChanged = true;
-    return true;
+    return current.setTransform(index, values);
 }
 
 bool LevelDocument::erase(HWND frame, int index, const Camera& camera)
 {
     if (!current.erase(index)) return false;
-    sceneChanged = true;
     updateTitle(frame, camera);
     return true;
 }

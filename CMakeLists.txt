@@ -32,6 +32,7 @@ target_link_libraries(TykalModels PUBLIC TykalMath)
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/editor/TranslationGizmo.h
     src/editor/TransformPanel.cpp
     src/editor/TransformPanel.h
     src/editor/Scene.cpp

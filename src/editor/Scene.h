@@ -3,6 +3,8 @@
 #include "common/Level.h"
 #include "common/Model.h"
 #include <map>
+#include <memory>
+#include <optional>
 
 namespace editor
 {
@@ -17,8 +19,34 @@ public:
     bool erase(int index);
     void load(const std::filesystem::path& directory, Instances models);
 
+    bool canUndo() const { return cursor > 0; }
+    bool canRedo() const { return cursor < history.size(); }
+    bool changed() const { return saved != cursor || (drag && moved()); }
+    void markSaved() { saved = cursor; }
+    int undo();
+    int redo();
+    void beginDrag(int index);
+    void endDrag(bool accept);
+
 private:
+    using Instance = tykal::ModelInstance;
+    using Mesh = std::shared_ptr<const tykal::Model>;
+    struct Edit
+    {
+        int index;
+        std::optional<Instance> before, after;
+        Mesh geometry; // Keep deleted meshes available without rereading the GLB.
+    };
+    std::vector<Edit> history;
+    size_t cursor = 0;
+    std::optional<size_t> saved = 0;
+    std::optional<Edit> drag;
+    bool moved() const;
+    void record(Edit edit);
+    void remove(int index);
+    int replay(const Edit& edit, bool forward);
+
     Instances placed;
-    std::map<std::filesystem::path, tykal::Model> meshes;
+    std::map<std::filesystem::path, Mesh> meshes;
 };
 }

@@ -1,4 +1,5 @@
 #include "editor/Camera.h"
+#include "editor/TranslationGizmo.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -32,6 +33,22 @@ int main()
     check(ground.y == 0 && close(mouse.x, 610) && close(mouse.y, 410), "Drop missed cursor");
     const auto sky = view.dropPosition(300, 0);
     check(close(tykal::math::distance(sky, view.eye), 5), "Sky drop fallback");
+    const Vec3 pivot{0.12, 0.2, -0.15};
+    const TranslationGizmo gizmo(view, pivot, 1.5);
+    check(gizmo.hit(gizmo.center) == -1, "Pivot must not steal model clicks");
+    for (int i = 0; i < 3; ++i) {
+        const auto& h = gizmo.handles[i];
+        check(gizmo.hit(gizmo.center + h.direction * h.length) == i, "Missed arrowhead");
+        check(gizmo.hit(gizmo.center + h.direction * 40) == i, "Missed shaft");
+        for (double distance : {-0.25, 0.0, 0.3}) {
+            const auto movement = h.axis * distance;
+            const auto point = view.screen(view.toView(pivot + movement));
+            const auto delta = point - gizmo.center + tykal::math::perpendicular(h.direction) * 13;
+            check(close(tykal::math::length(gizmo.displacement(i, delta) - movement), 0),
+                  "Perspective drag or off-axis constraint");
+        }
+    }
+    check(!TranslationGizmo(view, view.eye - view.forward, 1).depth, "Gizmo behind camera");
     const Vec3 initial = camera.position();
     ScreenLine x, y, z;
     check(camera.project({}, {0.5, 0, 0}, 800, 600, x) &&
