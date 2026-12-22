@@ -2,6 +2,7 @@
 #include "Axes.h"
 #include "Rasterizer.h"
 #include "Theme.h"
+#include "Selection.h"
 
 namespace editor
 {
@@ -38,14 +39,24 @@ Uint32 shade(Vec3 a, Vec3 b, Vec3 c, Vec3 eye)
 }
 }
 
+int SceneRenderer::pick(int x, int y, int clientWidth, int clientHeight) const
+{
+    if (owners.empty() || x < 0 || y < 0 || x >= clientWidth || y >= clientHeight) return -1;
+    const auto column = size_t(x) * imageWidth / clientWidth;
+    const auto row = size_t(y) * imageHeight / clientHeight;
+    return owners[row * imageWidth + column];
+}
+
 void SceneRenderer::reset()
 {
     if (texture) SDL_DestroyTexture(texture);
     texture = nullptr;
+    owners.clear();
 }
 
-bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth)
+bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected)
 {
+    owners.clear();
     int width, height;
     constexpr auto bg = theme::viewport;
     if (!SDL_GetRenderOutputSize(renderer, &width, &height) ||
@@ -59,6 +70,9 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             if (!texture) return false;
         }
         const auto view = camera.projection(width, height);
+        imageWidth = width;
+        imageHeight = height;
+        owners.assign(size_t(width) * height, -1);
         depths.assign(size_t(width) * height, 0.0);
         void* data;
         int pitch;
@@ -69,7 +83,9 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             std::fill_n(pixels + size_t(y) * stride, width,
                         0xff000000u | (Uint32(bg.r) << 16) | (Uint32(bg.g) << 8) | bg.b);
         }
+        int index = -1;
         for (const auto& instance : scene.instances()) {
+            ++index;
             const auto* mesh = scene.mesh(instance.filename);
             if (!mesh) continue;
             vertices.clear();
@@ -84,9 +100,15 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
                 RasterPoint points[4];
                 for (int i = 0; i < count; ++i) points[i] = {view.screen(poly[i]), 1.0 / poly[i].z};
                 for (int i = 2; i < count; ++i) {
-                    rasterize(points[0], points[i-1], points[i], color, width, height, depths, pixels, stride);
+                    rasterize(points[0], points[i-1], points[i], color, width, height, depths, pixels, stride,
+                              owners.data(), index);
                 }
             }
+        }
+        if (selected >= 0) {
+            constexpr auto amber = theme::outline;
+            constexpr Uint32 color = 0xff000000u | (Uint32(amber.r) << 16) | (Uint32(amber.g) << 8) | amber.b;
+            outlineSelection(owners, width, height, selected, std::max(1, int(axisWidth)), pixels, stride, color);
         }
         SDL_UnlockTexture(texture);
         if (!SDL_RenderTexture(renderer, texture, nullptr, nullptr)) return false;

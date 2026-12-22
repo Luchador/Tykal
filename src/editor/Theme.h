@@ -16,5 +16,6 @@ inline constexpr SDL_Color muted     {184, 184, 184, 255};
 inline constexpr SDL_Color grip      {104, 104, 104, 255};
 inline constexpr SDL_Color hover     { 71,  71,  71, 255};
 inline constexpr SDL_Color selection { 49,  92, 152, 255};
+inline constexpr SDL_Color outline   {255, 177,  32, 255};
 inline constexpr SDL_Color accent    {103, 163, 247, 255};
 }

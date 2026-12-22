@@ -1,5 +1,6 @@
 #include "Scene.h"
 #include <stdexcept>
+#include <algorithm>
 
 namespace editor
 {
@@ -24,6 +25,17 @@ void Scene::add(const fs::path& file, tykal::math::Vec3 position)
     const auto name = file.filename();
     if (!mesh(name)) meshes.insert_or_assign(name, loadMesh(file));
     placed.push_back({name, position});
+}
+
+bool Scene::erase(int index)
+{
+    if (index < 0 || size_t(index) >= placed.size()) return false;
+    const auto name = placed[index].filename;
+    placed.erase(placed.begin() + index);
+    if (std::none_of(placed.begin(), placed.end(), [&](const auto& other) { return other.filename == name; })) {
+        meshes.erase(name);
+    }
+    return true;
 }
 
 void Scene::load(const fs::path& directory, Instances models)

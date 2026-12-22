@@ -14,7 +14,9 @@ public:
     bool place(HWND frame, const std::filesystem::path& model, Vec3 position, const Camera& camera);
     void updateTitle(HWND frame, const Camera& camera);
     bool confirmChanges(HWND frame, const Camera& camera);
-    void command(HWND frame, unsigned id, Camera& camera);
+    bool erase(HWND frame, int index, const Camera& camera);
+    // True only when a new or opened scene replaces the current one.
+    bool command(HWND frame, unsigned id, Camera& camera);
 
 private:
     std::filesystem::path file;

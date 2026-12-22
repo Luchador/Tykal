@@ -17,7 +17,8 @@ struct RasterPoint
 
 template<class Pixel>
 void rasterize(const RasterPoint& a, const RasterPoint& b, const RasterPoint& c, Pixel color, int width, int height,
-               std::vector<double>& depths, Pixel* pixels, int stride)
+               std::vector<double>& depths, Pixel* pixels, int stride,
+               int* instances = nullptr, int instance = -1)
 {
     const auto ab = b.screen - a.screen;
     const auto ac = c.screen - a.screen;
@@ -40,6 +41,7 @@ void rasterize(const RasterPoint& a, const RasterPoint& b, const RasterPoint& c,
             const auto pixel = size_t(y) * width + x;
             if (depth > depths[pixel]) {
                 depths[pixel] = depth;
+                if (instances) instances[pixel] = instance;
                 pixels[size_t(y) * stride + x] = color;
             }
         }

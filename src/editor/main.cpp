@@ -57,6 +57,7 @@ struct Editor
     SDL_Renderer* renderer = nullptr;
     Navigation navigation;
     SceneRenderer sceneRenderer;
+    std::vector<HTREEITEM> rows;
     std::filesystem::path dragging;
     LevelDocument document;
     WinTheme style;
@@ -113,7 +114,7 @@ struct Editor
     {
         updateDpi(GetDpiForWindow(frame));
         if (!browser.create(frame, L"Content Browser", WC_LISTVIEWW, LVS_ICON | LVS_AUTOARRANGE | LVS_SHAREIMAGELISTS, 1) ||
-            !outliner.create(frame, L"Scene Outliner", WC_TREEVIEWW, TVS_HASBUTTONS | TVS_LINESATROOT, 2) ||
+            !outliner.create(frame, L"Scene Outliner", WC_TREEVIEWW, TVS_SHOWSELALWAYS | TVS_FULLROWSELECT, 2) ||
             !properties.create(frame, L"Properties", WC_LISTVIEWW, LVS_REPORT | LVS_NOCOLUMNHEADER, 3)) {
             return SDL_SetError("Could not create the editor panels (Windows error %lu).", GetLastError());
         }
@@ -155,14 +156,52 @@ struct Editor
     bool draw()
     {
         navigation.dirty = false;
-        return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)));
+        return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)), selectedIndex());
+    }
+
+    // The tree's current item is the single source of selection state.
+    int selectedIndex() const
+    {
+        TVITEMW item{};
+        item.hItem = TreeView_GetSelection(outliner.body);
+        item.mask = TVIF_PARAM;
+        if (!item.hItem || !TreeView_GetItem(outliner.body, &item)) return -1;
+        return static_cast<int>(item.lParam);
+    }
+
+    void selectModel(int index)
+    {
+        const auto row = index >= 0 && size_t(index) < rows.size() ? rows[index] : nullptr;
+        TreeView_SelectItem(outliner.body, row);
+        if (row) TreeView_EnsureVisible(outliner.body, row);
+        navigation.dirty = true;
+    }
+
+    bool handleSelection(const MSG& msg)
+    {
+        if (!dragging.empty() || GetCapture() != nullptr) return false;
+        if (msg.hwnd == viewport && msg.message == WM_LBUTTONDOWN) {
+            RECT area{};
+            GetClientRect(viewport, &area);
+            selectModel(sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
+                                           area.right, area.bottom));
+            return false; // Navigation still takes keyboard focus on click.
+        }
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE &&
+            (msg.hwnd == viewport || msg.hwnd == outliner.body)) {
+            if (!(msg.lParam & (1L << 30)) && document.erase(frame, selectedIndex(), navigation.camera)) {
+                refreshOutliner(false);
+            }
+            return true;
+        }
+        return false;
     }
 
     void refreshOutliner(bool selectLast)
     {
         const auto& scene = document.scene();
         TreeView_DeleteAllItems(outliner.body);
-        HTREEITEM last = nullptr;
+        rows.clear();
         std::map<std::filesystem::path, int> counts;
         for (const auto& model : scene.instances()) {
             auto label = model.filename.stem().wstring();
@@ -172,14 +211,12 @@ struct Editor
             TVINSERTSTRUCTW row{};
             row.hParent = TVI_ROOT;
             row.hInsertAfter = TVI_LAST;
-            row.item.mask = TVIF_TEXT;
+            row.item.mask = TVIF_TEXT | TVIF_PARAM;
+            row.item.lParam = static_cast<LPARAM>(rows.size());
             row.item.pszText = label.data();
-            last = TreeView_InsertItem(outliner.body, &row);
+            rows.push_back(TreeView_InsertItem(outliner.body, &row));
         }
-        if (selectLast && last) {
-            TreeView_SelectItem(outliner.body, last);
-            TreeView_EnsureVisible(outliner.body, last);
-        }
+        selectModel(selectLast ? static_cast<int>(rows.size()) - 1 : -1);
     }
 
     void cancelDrop()
@@ -421,6 +458,11 @@ struct Editor
             break;
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->hwndFrom == outliner.body &&
+                (header->code == TVN_SELCHANGEDW || header->code == TVN_SELCHANGEDA)) {
+                navigation.dirty = true;
+                return 0;
+            }
             if (header->hwndFrom == browser.body && header->code == LVN_BEGINDRAG) {
                 const auto file = content.dragSource(reinterpret_cast<NMLISTVIEW*>(lParam)->iItem);
                 if (!file.empty()) {
@@ -445,8 +487,7 @@ struct Editor
                 LOWORD(wParam) == IDM_FILE_SAVE) {
                 navigation.cancel();
                 cancelDrop();
-                document.command(frame, LOWORD(wParam), navigation.camera);
-                if (LOWORD(wParam) != IDM_FILE_SAVE) refreshOutliner(false);
+                if (document.command(frame, LOWORD(wParam), navigation.camera)) refreshOutliner(false);
                 navigation.dirty = true;
                 SetFocus(viewport);
                 return 0;
@@ -549,7 +590,7 @@ bool runEditor()
             editor.cancelDrop();
             continue;
         }
-        if (!keys || !TranslateAcceleratorW(hwnd, keys, &msg)) {
+        if (!editor.handleSelection(msg) && (!keys || !TranslateAcceleratorW(hwnd, keys, &msg))) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

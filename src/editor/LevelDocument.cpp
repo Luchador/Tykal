@@ -192,29 +192,40 @@ bool LevelDocument::confirmChanges(HWND frame, const Camera& camera)
     return answer == IDNO || (answer == IDYES && save(frame, camera, false));
 }
 
-void LevelDocument::command(HWND frame, unsigned id, Camera& camera)
+bool LevelDocument::erase(HWND frame, int index, const Camera& camera)
+{
+    if (!current.erase(index)) return false;
+    sceneChanged = true;
+    updateTitle(frame, camera);
+    return true;
+}
+
+bool LevelDocument::command(HWND frame, unsigned id, Camera& camera)
 {
     if (id == IDM_FILE_SAVE) {
         save(frame, camera, false);
-        return;
+        return false;
     }
-    if (!confirmChanges(frame, camera)) return;
+    if (!confirmChanges(frame, camera)) return false;
     if (id == IDM_FILE_NEW) {
         const Camera initial;
-        if (save(frame, initial, true)) camera = initial;
-        return;
+        if (!save(frame, initial, true)) return false;
+        camera = initial;
+        return true;
     }
     fs::path target;
     try {
         LevelDialog dialog{Action::Open, assetsDirectory() / "levels", {}, {}};
-        if (!dialog.run(frame)) return;
+        if (!dialog.run(frame)) return false;
         target = dialog.selected;
         auto level = tykal::readLevel(target);
         current.load(assetsDirectory() / "models", std::move(level.models));
         camera = Camera(level.editorEye, level.editorYaw, level.editorPitch);
         commit(frame, target, camera);
+        return true;
     } catch (const std::exception& error) {
         showError(frame, target, error);
+        return false;
     }
 }
 }

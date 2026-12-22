@@ -13,6 +13,7 @@ public:
     const Instances& instances() const { return placed; }
     const tykal::Model* mesh(const std::filesystem::path& name) const;
     void add(const std::filesystem::path& file, tykal::math::Vec3 position);
+    bool erase(int index);
     void load(const std::filesystem::path& directory, Instances models);
 
 private:

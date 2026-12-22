@@ -25,6 +25,12 @@ The exported origin lands on the Y = 0 plane under the pointer. If the ray misse
 
 Each drop adds a separate entry to the **Scene Outliner** and marks the level as modified. Repeated placements share mesh data. Press **Ctrl+S** to save. On reopen, missing or unreadable models appear as **[unavailable]** and keep their saved positions. Restore the file in `assets/models` and reopen the level to load it again.
 
+## Selecting and deleting models
+
+Left-click a visible model in the viewport or click its **Scene Outliner** row. The visible edges of that placement turn amber. Click empty viewport space to clear selection. A newly dropped model starts selected.
+
+With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
+
 ## Working with levels
 
 The editor starts with an untitled view. Source levels live in `assets/levels` at the project root. Git ignores new files under `assets/`, including levels and models. Back up these files separately. Previously tracked assets remain tracked.

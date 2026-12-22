@@ -1,3 +1,4 @@
+#include "editor/Selection.h"
 #include "editor/Scene.h"
 #include "editor/Rasterizer.h"
 #include "editor/ModelThumbnail.h"
@@ -74,15 +75,36 @@ void test(const fs::path& root)
     scene.load(folder, instances);
     check(scene.instances().size() == 3 && scene.mesh(target.filename()) && !scene.mesh("missing.glb"),
           "Unresolved instance lost");
+    check(!scene.erase(-1) && !scene.erase(3), "Invalid selection deleted an instance");
+    check(scene.erase(0) && scene.instances().size() == 2 && scene.instances()[0].position.x == 1 &&
+          scene.mesh(target.filename()), "Deleting one placement affected its sibling");
+    check(scene.erase(1) && scene.erase(0) && !scene.mesh(target.filename()) &&
+          fs::exists(target), "Removing placements must preserve the source file");
+    scene.add(target, {});
     scene.load(folder, {});
     check(scene.instances().empty() && !scene.mesh(target.filename()), "Stale scene after reload");
 
     std::vector<double> depth(16);
     int pixels[16]{};
+    std::vector<int> owners(16, -1);
     for (double z : {0.5, 1.0, 0.25}) {
-        editor::rasterize({{0,0},z}, {{4,0},z}, {{0,4},z}, int(100*z), 4, 4, depth, pixels, 4);
+        editor::rasterize({{0,0},z}, {{4,0},z}, {{0,4},z}, int(100*z), 4, 4, depth, pixels, 4, owners.data(), int(z * 10));
     }
     check(pixels[0] == 100 && pixels[15] == 0, "Occlusion or triangle bounds");
+    check(owners[0] == 10 && owners[15] == -1, "Picking must follow the nearest visible triangle");
+
+    std::vector<int> mask(25, -1);
+    for (int y = 1; y < 4; ++y) {
+        for (int x = 1; x < 4; ++x) mask[y * 5 + x] = 0;
+    }
+    mask[7] = 1;
+    std::uint32_t output[30]{};
+    editor::outlineSelection(mask, 5, 5, 0, 1, output, 6, 42);
+    check(output[8] == 0 && output[14] == 42 && output[0] == 0, "Outline crossed an occluder");
+    mask[7] = 0;
+    output[14] = 0;
+    editor::outlineSelection(mask, 5, 5, 0, 1, output, 6, 42);
+    check(output[14] == 0 && output[8] == 42, "Outline filled the model interior");
     const auto model = tykal::readModel(target);
     check(model.triangles.size() == 1 && model.positions.size() == 3, "Triangle geometry");
     const auto p = model.positions[2];
