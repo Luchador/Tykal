@@ -52,7 +52,7 @@ int main()
     const Gizmo rings(view, pivot, 1, GizmoMode::Rotate);
     const tykal::ModelInstance instance{"test.glb", pivot, {}, {1, 2, 3}};
     constexpr double Vec3::*components[] = {&Vec3::x, &Vec3::y, &Vec3::z};
-    const Gizmo scales(view, pivot, 1.5, GizmoMode::Scale, {0, 90, 0});
+    const Gizmo scales(view, pivot, 1.5, GizmoMode::Scale, {0, 90, 0}, {false, true});
     check(close(scales.handles[0].axis.z, -1), "Scale axes must follow model orientation");
     check(scales.hit(scales.center) == 3, "Uniform scale target");
     GizmoDrag uniform{scales, scales.center, instance, 0, 3};
@@ -77,6 +77,45 @@ int main()
         check(close(result.scale.*components[i], 0.5 * (i + 1)), "Wrong scale factor");
         check(close(result.scale.*components[(i + 1) % 3], instance.scale.*components[(i + 1) % 3]),
               "Unexpected change on other scale axis");
+    }
+    TransformSettings grid;
+    check(!grid.local && !grid.snap && grid.spacing() == 1 && grid.quantize(0.21) == 0.21, "Toolbar defaults");
+    grid.snap = true;
+    grid.adjust(-3);
+    for (double step : {0.01, 0.1, 1.0, 10.0, 100.0}) {
+        check(grid.spacing() == step && close(grid.quantize(-1.7 * step), -2 * step), "Grid step");
+        grid.adjust(1);
+    }
+    check(grid.spacing() == 100, "Upper grid bound");
+    grid.adjust(-2);
+    const Vec3 angles{0, 45, 0};
+    for (bool local : {false, true}) {
+        grid.local = local;
+        const Gizmo move(view, pivot, 1, GizmoMode::Translate, angles, grid);
+        GizmoDrag drag{move, move.center, instance, 0, 0};
+        const auto axis = move.handles[0].axis;
+        const auto updated = drag.update(view.screen(view.toView(pivot + axis * 0.72)));
+        const Vec3 expected = local ? pivot + Vec3{std::sqrt(0.5), 0, -std::sqrt(0.5)}
+                                    : Vec3{1, pivot.y, pivot.z};
+        check(close(tykal::math::distance(updated.position, expected), 0), "Snap in selected space");
+
+        const auto rotated = rotateModel(angles, 0, 30, local, angles);
+        const Vec3 unit{1, 1, 1};
+        const tykal::math::Transform base({}, angles, unit), turnX({}, {30, 0, 0}, unit);
+        const auto result = tykal::math::Transform({}, rotated, unit).point(unit);
+        const auto target = local ? base.point(turnX.point(unit)) : turnX.point(base.point(unit));
+        check(close(tykal::math::distance(result, target), 0), "Rotation space");
+    }
+    auto stretch = instance;
+    stretch.rotationDegrees = {25, 38, 72};
+    stretch.scale = {1, -2, 3};
+    const tykal::math::Transform original(pivot, stretch.rotationDegrees, stretch.scale);
+    stretchWorld(stretch, 0, 2);
+    const tykal::math::Transform scaled(pivot, stretch.rotationDegrees, stretch.scale, stretch.shear);
+    for (Vec3 p : {Vec3{}, Vec3{1, 2, 3}, Vec3{-5, 4, -2}}) {
+        const auto before = original.point(p);
+        const Vec3 expected{2 * before.x - pivot.x, before.y, before.z};
+        check(close(tykal::math::distance(scaled.point(p), expected), 0), "World stretch");
     }
     const Vec3 initial = camera.position();
     ScreenLine x, y, z;

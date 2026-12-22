@@ -99,6 +99,16 @@ void test(const fs::path& root)
     check(scene.instances().empty() && !scene.changed(), "Undo placement");
     check(scene.redo() == 0 && scene.mesh(target.filename()), "Redo placement");
     scene.markSaved();
+    auto stretched = scene.instances()[0];
+    stretched.shear.x = 0.375;
+    scene.beginDrag(0);
+    scene.setTransform(0, stretched);
+    scene.endDrag(true);
+    scene.undo();
+    check(!scene.changed() && scene.instances()[0].shear.x == 0, "Undo world stretch");
+    scene.redo();
+    check(scene.instances()[0].shear.x == 0.375, "Redo world stretch");
+    scene.undo();
     auto rotated = scene.instances()[0];
     rotated.rotationDegrees.z = 27;
     scene.beginDrag(0);

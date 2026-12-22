@@ -34,7 +34,8 @@ static bool sameTransform(const tykal::ModelInstance& a, const tykal::ModelInsta
     const auto same = [](tykal::math::Vec3 lhs, tykal::math::Vec3 rhs) {
         return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
     };
-    return same(a.position, b.position) && same(a.rotationDegrees, b.rotationDegrees) && same(a.scale, b.scale);
+    return same(a.position, b.position) && same(a.rotationDegrees, b.rotationDegrees) && same(a.scale, b.scale) &&
+           same(a.shear, b.shear);
 }
 
 bool Scene::setTransform(int index, const tykal::ModelInstance& values)
@@ -47,6 +48,7 @@ bool Scene::setTransform(int index, const tykal::ModelInstance& values)
     model.position = values.position;
     model.rotationDegrees = values.rotationDegrees;
     model.scale = values.scale;
+    model.shear = values.shear;
     if (!drag) record({index, before, model, {}});
     return true;
 }

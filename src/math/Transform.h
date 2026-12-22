@@ -11,7 +11,7 @@ struct Transform
 {
     Vec3 x, y, z, origin;
 
-    Transform(Vec3 position, Vec3 degreesXYZ, Vec3 scale) : origin(position)
+    Transform(Vec3 position, Vec3 degreesXYZ, Vec3 scale, Vec3 shear = {}) : origin(position)
     {
         const double a = radians(degreesXYZ.x);
         const double b = radians(degreesXYZ.y);
@@ -19,14 +19,22 @@ struct Transform
         const double sx = std::sin(a), cx = std::cos(a);
         const double sy = std::sin(b), cy = std::cos(b);
         const double sz = std::sin(c), cz = std::cos(c);
-        x = Vec3{cz * cy, sz * cy, -sy} * scale.x;
-        y = Vec3{cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx} * scale.y;
-        z = Vec3{cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx} * scale.z;
+        x = Vec3{cz * cy, sz * cy, -sy};
+        y = Vec3{cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx};
+        z = Vec3{cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx};
+        z = (z + x * shear.y + y * shear.z) * scale.z;
+        y = (y + x * shear.x) * scale.y;
+        x = x * scale.x;
+    }
+
+    Vec3 direction(Vec3 local) const
+    {
+        return x * local.x + y * local.y + z * local.z;
     }
 
     Vec3 point(Vec3 local) const
     {
-        return origin + x * local.x + y * local.y + z * local.z;
+        return origin + direction(local);
     }
 };
 }

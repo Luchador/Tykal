@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Camera.h"
+#include "TransformSettings.h"
+#include "TransformOps.h"
 #include "math/Transform.h"
 #include "common/Level.h"
 #include <algorithm>
@@ -28,6 +30,7 @@ struct Gizmo
             return std::atan2(dot(offset, v) / lengthSquared(v), dot(offset, u) / lengthSquared(u));
         }
     };
+    TransformSettings settings{};
     GizmoMode mode = GizmoMode::Translate;
     std::array<Ring, 3> rings{};
 
@@ -47,7 +50,8 @@ struct Gizmo
 
     Gizmo() = default;
     Gizmo(const Projection& view, Vec3 origin, double uiScale,
-          GizmoMode tool = GizmoMode::Translate, Vec3 rotation = {}) : mode(tool), scale(uiScale)
+          GizmoMode tool = GizmoMode::Translate, Vec3 rotation = {}, TransformSettings options = {})
+        : settings(options), mode(tool), scale(uiScale)
     {
         using namespace tykal::math;
         const Vec3 p = view.toView(origin);
@@ -57,17 +61,13 @@ struct Gizmo
               center.y < 2 * view.centerY)) return;
         depth = p.z;
         Vec3 axes[] = {axisX, axisY, axisZ};
-        if (tool != GizmoMode::Translate) {
+        if (settings.local) {
             const Transform basis({}, rotation, {1, 1, 1});
             axes[0] = basis.x;
             axes[1] = basis.y;
             axes[2] = basis.z;
         }
         if (tool == GizmoMode::Rotate) {
-            // The Euler channels compose as Rz Ry Rx. Each ring's normal
-            // includes only the rotations applied after that channel.
-            axes[1] = Transform({}, {0, 0, rotation.z}, {1, 1, 1}).y;
-            axes[2] = axisZ;
             const Vec3 towardEye = normalized(view.eye - origin);
             const Vec3 right = normalized(cross(view.up, towardEye));
             const Vec3 up = cross(towardEye, right);
@@ -164,6 +164,7 @@ struct GizmoDrag
     tykal::ModelInstance initial;
     int index, axis;
     double accumulated = 0;
+    tykal::math::Vec3 previous = initial.rotationDegrees;
 
     tykal::ModelInstance update(Gizmo::Vec2 mouse)
     {
@@ -172,7 +173,18 @@ struct GizmoDrag
         const auto delta = mouse - start;
         constexpr double Vec3::*component[] = {&Vec3::x, &Vec3::y, &Vec3::z};
         if (gizmo.mode == GizmoMode::Translate) {
-            model.position = initial.position + gizmo.displacement(axis, delta);
+            const Vec3 motion = gizmo.displacement(axis, delta);
+            model.position = initial.position + motion;
+            const auto& options = gizmo.settings;
+            if (options.snap && lengthSquared(motion) > 1e-24) {
+                if (options.local) {
+                    const auto direction = gizmo.handles[axis].axis;
+                    model.position = initial.position + direction * options.quantize(dot(motion, direction));
+                } else {
+                    double& value = model.position.*component[axis];
+                    value = options.quantize(value);
+                }
+            }
         } else if (gizmo.mode == GizmoMode::Rotate) {
             const auto& ring = gizmo.rings[axis];
             if (length(mouse - gizmo.center) > 3 * gizmo.scale) {
@@ -180,12 +192,15 @@ struct GizmoDrag
                 // Choose the closest turn to traverse the atan2 seam continuously.
                 accumulated = angle + std::round((accumulated - angle) / (2 * pi)) * 2 * pi;
             }
-            model.rotationDegrees.*component[axis] += degrees(accumulated);
+            model.rotationDegrees = rotateModel(initial.rotationDegrees, axis, degrees(accumulated),
+                                                gizmo.settings.local, previous);
+            previous = model.rotationDegrees;
         } else {
             const double distance = axis == 3 ? delta.x - delta.y : dot(delta, gizmo.handles[axis].direction);
             const double factor = std::exp2(std::clamp(distance / (100 * gizmo.scale), -20.0, 20.0));
             if (axis == 3) model.scale = initial.scale * factor;
-            else model.scale.*component[axis] *= factor;
+            else if (gizmo.settings.local) model.scale.*component[axis] *= factor;
+            else stretchWorld(model, axis, factor);
         }
         return model;
     }

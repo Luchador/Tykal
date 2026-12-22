@@ -15,7 +15,7 @@ class ContentBrowser
 public:
     static constexpr UINT_PTR previewTimer = 201;
     bool create(HWND body, int dpi);
-    void place(HWND heading, int width, int height, int header, int dpi);
+    void place(HWND heading, int top, int width, int height, int header, int dpi);
     void resizeIcons(int dpi);
     void selectTab(int id);
     bool selected(UINT id) const { return id == active; }

@@ -31,19 +31,29 @@ Left-click a visible model in the viewport or click its **Scene Outliner** row. 
 
 With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
 
+## Transform toolbar
+
+The toolbar spans the editor below the menu. Its settings apply to the current editor session. Changing them leaves existing placements untouched.
+
+- **Snap** starts off with **1 m** selected. Click the grid to toggle snapping. Press **[** for a smaller step or **]** for a larger step. The choices are 0.01, 0.1, 1, 10 and 100 metres. The current step remains visible when snapping is off.
+- **World / Local** starts in World. Click the globe or cube to switch between fixed world axes and the selected model's rotated axes. The choice affects translation, rotation and scale.
+- With snapping on, dropping a model rounds its position to the world grid. Numeric Position fields round the edited world coordinate. World translation snaps the active coordinate. Local translation snaps distance from the start of the drag along the rotated axis. Rotation and scale remain continuous.
+
+The editor looks for `btn_snap_to_grid_off`, `btn_snap_to_grid_on`, `btn_transform_global` and `btn_transform_local` in `assets/textures/editor` at startup. It tries PNG, WebP and BMP in that order. Embedded icons provide a fallback if the files or Windows image codecs are unavailable.
+
 ## Transform gizmos
 
 Select a model and release the right mouse button. With the viewport or Scene Outliner focused, press a tool key and drag a handle with the left mouse button.
 
 | Key | Tool | How to use it |
 | --- | --- | --- |
-| W | Translate | Drag an arrow along a world axis. This is the starting tool. |
-| E | Rotate | Drag around a ring to change the corresponding rotation in degrees. |
-| R | Scale | Drag a square handle away from the pivot to enlarge along a local axis or toward it to shrink. Drag the center square up or right to enlarge all axes together, down or left to shrink. |
+| W | Translate | Drag an arrow along the selected axis. This is the starting tool. |
+| E | Rotate | Drag around a ring to rotate around its axis. |
+| R | Scale | Drag a square handle away from the pivot to enlarge along the selected axis or toward it to shrink. Drag the center square up or right to enlarge all axes together, down or left to shrink. |
 
 Red controls X, green controls Y and blue controls Z. The active handle turns amber. Properties update as you drag. Release to commit one undo step or press **Esc** to cancel.
 
-The gizmo sits at the exported origin and keeps a constant screen size. Rotation rings follow the X, Y, Z angle fields. Scale handles follow the rotated model and preserve the sign of each scale. Use Properties to restore a zero scale or change its sign. If an axis points directly at the camera or the pivot is offscreen, move the camera for a better view.
+The gizmo sits at the exported origin and keeps a constant screen size. The Properties panel always displays world position, XYZ Euler angles and local scale. A ring drag can update multiple Euler angles. Use Properties to restore a zero scale or change its sign. If an axis points directly at the camera or the pivot is offscreen, move the camera for a better view.
 
 ## Undo and redo
 
@@ -63,7 +73,7 @@ Select a placement to show nine numeric fields in **Properties**. Each placement
 
 Press **Enter** or leave a field to apply its value. **Tab** and **Shift+Tab** move between fields. **Esc** restores the active field's previous value. **Ctrl+S** applies the active field and saves the level. Invalid numbers revert to the previous value.
 
-The renderer scales in local space, rotates around fixed X, Y and Z axes in that order, then translates the model. The pivot is the GLB's exported origin. Setting a scale to zero can flatten or hide the model. You can still select it in the Scene Outliner.
+The renderer scales in local space, applies any shear, rotates around fixed X, Y and Z axes in that order, then translates the model. The pivot is the GLB's exported origin. Setting a scale to zero can flatten or hide the model. You can still select it in the Scene Outliner.
 
 ## Working with levels
 
@@ -77,7 +87,7 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens version 1 and 2 levels and saves version 3. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 4. Ordinary saves use version 3. Stretching a rotated model along a world axis can produce shear. Levels with shear use version 4, which appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3
@@ -254,6 +264,7 @@ cmake --build build-ninja
 | `src/editor/Scene.cpp` | Placed model instances, shared geometry and edit history |
 | `src/editor/SceneRenderer.cpp` | Perspective rendering and near-plane clipping |
 | `src/editor/Rasterizer.h` | Depth-tested triangles for the viewport and thumbnails |
+| `src/editor/Toolbar.cpp` | Snap distance and world/local buttons |
 | `src/editor/Gizmo.h` | Transform handles, ring hit testing and drag calculations |
 | `src/editor/Axes.cpp` | SDL3 drawing of the world axes and transform gizmos |
 | `src/common/Viewport.h` | Game background and shared redraw events |

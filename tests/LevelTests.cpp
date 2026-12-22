@@ -78,6 +78,10 @@ void test(const fs::path& root)
           copy.models[1].position.z == placed.models[1].position.z, "Instance round-trip failed");
     check(math::distance(copy.models[1].rotationDegrees, placed.models[1].rotationDegrees) == 0 &&
           math::distance(copy.models[1].scale, placed.models[1].scale) == 0, "Transform round-trip");
+    placed.models[1].shear = {0.5, -0.1, 0.25};
+    writeLevel(path, placed, SaveMode::Replace);
+    check(math::distance(readLevel(path).models[1].shear, placed.models[1].shear) == 0,
+          "World stretch did not round-trip");
     placed.models[0].scale.x = std::numeric_limits<double>::quiet_NaN();
     expectError([&] { writeLevel(path, placed, SaveMode::Replace); });
     placed.models[0].scale.x = 1;

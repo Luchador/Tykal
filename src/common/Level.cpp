@@ -1,6 +1,7 @@
 #include "Level.h"
 #include "math/Angles.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cwctype>
@@ -82,7 +83,7 @@ Level readLevel(const fs::path& file)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version < 1 || version > 3) throw std::runtime_error("Unsupported level format version.");
+    if (version < 1 || version > 4) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
@@ -108,6 +109,10 @@ Level readLevel(const fs::path& file)
             if (version >= 3 && !(input >> r.x >> r.y >> r.z >> s.x >> s.y >> s.z)) {
                 throw std::runtime_error("Missing or invalid model rotation or scale.");
             }
+            auto& h = model.shear;
+            if (version >= 4 && !(input >> h.x >> h.y >> h.z)) {
+                throw std::runtime_error("Missing or invalid model shear.");
+            }
             result.models.push_back(std::move(model));
         }
     }
@@ -131,8 +136,11 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
     try {
         std::ofstream out(temp, std::ios::binary);
         out.imbue(std::locale::classic());
+        const bool shear = std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
+            return m.shear.x != 0 || m.shear.y != 0 || m.shear.z != 0;
+        });
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL 3\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL " << (shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
         out << "models " << level.models.size() << '\n';
         for (const auto& model : level.models) {
@@ -142,7 +150,9 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
             out << "model " << std::quoted(model.filename.u8string()) << ' '
                 << p.x << ' ' << p.y << ' ' << p.z << ' '
                 << r.x << ' ' << r.y << ' ' << r.z << ' '
-                << s.x << ' ' << s.y << ' ' << s.z << '\n';
+                << s.x << ' ' << s.y << ' ' << s.z;
+            if (shear) out << ' ' << model.shear.x << ' ' << model.shear.y << ' ' << model.shear.z;
+            out << '\n';
         }
         out.close();
         if (!out) throw std::runtime_error("Failed to write the level data.");

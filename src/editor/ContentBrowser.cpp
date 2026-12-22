@@ -29,16 +29,16 @@ bool ContentBrowser::create(HWND body, int dpi)
     return icons != nullptr;
 }
 
-void ContentBrowser::place(HWND heading, int width, int height, int header, int dpi)
+void ContentBrowser::place(HWND heading, int top, int width, int height, int header, int dpi)
 {
     header = std::min(header, height);
     const int row = std::min(pixels(29, dpi), height - header);
-    MoveWindow(heading, 0, 0, width, header, TRUE);
+    MoveWindow(heading, 0, top, width, header, TRUE);
     for (int i = 0; i < 3; ++i) {
         const int x = width * i / 3;
-        MoveWindow(tabs[i], x, header, width * (i + 1) / 3 - x, row, TRUE);
+        MoveWindow(tabs[i], x, top + header, width * (i + 1) / 3 - x, row, TRUE);
     }
-    MoveWindow(list, 0, header + row, width, height - header - row, TRUE);
+    MoveWindow(list, 0, top + header + row, width, height - header - row, TRUE);
 }
 
 void ContentBrowser::resizeIcons(int dpi)

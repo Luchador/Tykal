@@ -56,7 +56,7 @@ void SceneRenderer::reset()
 }
 
 bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
-                         int highlight, GizmoMode mode)
+                         int highlight, GizmoMode mode, TransformSettings settings)
 {
     owners.clear();
     int width, height;
@@ -90,7 +90,7 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             ++index;
             const auto* mesh = scene.mesh(instance.filename);
             if (!mesh) continue;
-            const tykal::math::Transform transform(instance.position, instance.rotationDegrees, instance.scale);
+            const tykal::math::Transform transform(instance.position, instance.rotationDegrees, instance.scale, instance.shear);
             world.resize(mesh->positions.size());
             vertices.resize(world.size());
             for (size_t i = 0; i < world.size(); ++i) {
@@ -122,7 +122,7 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
     if (selected >= 0 && size_t(selected) < scene.instances().size()) {
         const auto& model = scene.instances()[selected];
         const Gizmo gizmo(camera.projection(width, height), model.position, axisWidth / 3.0,
-                          mode, model.rotationDegrees);
+                          mode, model.rotationDegrees, settings);
         if (!drawGizmo(renderer, gizmo, highlight)) return false;
     }
     return SDL_RenderPresent(renderer);

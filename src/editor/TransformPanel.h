@@ -3,6 +3,7 @@
 #include "LevelDocument.h"
 #include "Navigation.h"
 #include "WinTheme.h"
+#include "TransformSettings.h"
 #include <commctrl.h>
 #include <array>
 
@@ -11,8 +12,9 @@ namespace editor
 class TransformPanel
 {
 public:
-    TransformPanel(LevelDocument& doc, Navigation& nav, const WinTheme& colors)
-        : document(doc), navigation(nav), style(colors) {}
+    TransformPanel(LevelDocument& doc, Navigation& nav, const WinTheme& colors,
+                   const TransformSettings& settings)
+        : document(doc), navigation(nav), style(colors), grid(settings) {}
     bool create(HWND body);
     void arrange(int dpi, HFONT font);
     void bind(int index);
@@ -27,6 +29,7 @@ private:
     LevelDocument& document;
     Navigation& navigation;
     const WinTheme& style;
+    const TransformSettings& grid;
     HWND panel = nullptr;
     std::array<HWND, 9> fields{};
     HFONT font = nullptr;

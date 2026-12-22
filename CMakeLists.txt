@@ -33,6 +33,10 @@ add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
     src/editor/Gizmo.h
+    src/editor/Toolbar.cpp
+    src/editor/Toolbar.h
+    src/editor/TransformOps.h
+    src/editor/TransformSettings.h
     src/editor/TransformPanel.cpp
     src/editor/TransformPanel.h
     src/editor/Scene.cpp
@@ -63,7 +67,7 @@ add_executable(TykalEditor WIN32
     src/editor/Layout.cpp
     src/editor/Layout.h
     resources/Editor.rc)
-target_link_libraries(TykalEditor PRIVATE TykalModels comdlg32 comctl32 uxtheme dwmapi)
+target_link_libraries(TykalEditor PRIVATE TykalModels ole32 windowscodecs comdlg32 comctl32 uxtheme dwmapi)
 
 # Both programs share an output folder and one copy of SDL3.dll.
 set(bin_dir "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")

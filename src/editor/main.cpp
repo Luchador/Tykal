@@ -1,6 +1,7 @@
 #include "ContentBrowser.h"
 #include "SceneRenderer.h"
 #include "TransformPanel.h"
+#include "Toolbar.h"
 #include "Gizmo.h"
 #include "Layout.h"
 #include "LevelDocument.h"
@@ -71,7 +72,8 @@ struct Editor
     ContentBrowser content;
     Panel outliner;
     Panel properties;
-    TransformPanel transform{document, navigation, style};
+    Toolbar toolbar;
+    TransformPanel transform{document, navigation, style, toolbar.settings};
     HFONT headingFont = nullptr;
     int dpi = 96;
     PanelSizes sizes;
@@ -105,15 +107,17 @@ struct Editor
             return;
         }
 
-        layout = computeLayout(area.right, area.bottom, dpi, sizes);
+        toolbar.arrange(dpi, area.bottom);
+        const int top = toolbar.height;
+        layout = computeLayout(area.right, area.bottom - top, dpi, sizes);
         const int header = pixels(33, dpi);
         const int right = layout.rightX();
         const int bottom = layout.propertiesY();
-        content.place(browser.heading, layout.leftWidth, layout.height, header, dpi);
-        outliner.place(right, 0, layout.rightWidth, layout.outlinerHeight, header);
-        properties.place(right, bottom, layout.rightWidth, layout.height - bottom, header);
+        content.place(browser.heading, top, layout.leftWidth, layout.height, header, dpi);
+        outliner.place(right, top, layout.rightWidth, layout.outlinerHeight, header);
+        properties.place(right, top + bottom, layout.rightWidth, layout.height - bottom, header);
         transform.arrange(dpi, headingFont);
-        MoveWindow(viewport, layout.viewportX(), 0, layout.viewportWidth(), layout.height, TRUE);
+        MoveWindow(viewport, layout.viewportX(), top, layout.viewportWidth(), layout.height, TRUE);
         InvalidateRect(frame, nullptr, FALSE);
     }
 
@@ -130,6 +134,7 @@ struct Editor
         style.initialize(frame);
         style.apply(frame, browser.body, outliner.body, properties.body);
 
+        if (!toolbar.create(frame)) return SDL_SetError("Cannot create the transform toolbar.");
         if (!content.create(browser.body, dpi)) return SDL_SetError("Cannot create the Content Browser.");
 
         viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE,
@@ -165,7 +170,7 @@ struct Editor
     {
         navigation.dirty = false;
         return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)),
-                                  selectedIndex(), axisDrag ? axisDrag->axis : hotAxis, mode);
+                                  selectedIndex(), axisDrag ? axisDrag->axis : hotAxis, mode, toolbar.settings);
     }
 
     // The tree's current item is the single source of selection state.
@@ -195,7 +200,7 @@ struct Editor
         if (index < 0 || size_t(index) >= models.size() || !GetClientRect(viewport, &area) ||
             !area.right || !area.bottom) return {};
         return {navigation.camera.projection(area.right, area.bottom), models[index].position,
-                pixels(3, dpi) / 3.0, mode, models[index].rotationDegrees};
+                pixels(3, dpi) / 3.0, mode, models[index].rotationDegrees, toolbar.settings};
     }
 
     void updateGizmoDrag(LPARAM coordinates)
@@ -229,6 +234,12 @@ struct Editor
             return true;
         }
         if (!dragging.empty() || GetCapture() != nullptr) return false;
+        if (msg.message == WM_KEYDOWN && (msg.wParam == VK_OEM_4 || msg.wParam == VK_OEM_6) &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            !(GetKeyState(VK_SHIFT) & 0x8000)) {
+            if (!(msg.lParam & (1L << 30))) toolbar.adjust(msg.wParam == VK_OEM_4 ? -1 : 1);
+            return true;
+        }
         if (msg.message == WM_KEYDOWN && (msg.hwnd == viewport || msg.hwnd == outliner.body ||
             msg.hwnd == browser.body || msg.hwnd == frame || msg.hwnd == properties.body) &&
             !(GetKeyState(VK_RBUTTON) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000) &&
@@ -330,7 +341,8 @@ struct Editor
         RECT bounds;
         if (!viewportPoint(pt, bounds)) return;
         const auto dropProjection = navigation.camera.projection(bounds.right, bounds.bottom);
-        if (document.place(frame, file, dropProjection.dropPosition(pt.x, pt.y), navigation.camera)) {
+        const auto position = toolbar.settings.placement(dropProjection.dropPosition(pt.x, pt.y));
+        if (document.place(frame, file, position, navigation.camera)) {
             refreshOutliner(int(document.scene().instances().size()) - 1);
             navigation.dirty = true;
             SetFocus(viewport);
@@ -366,13 +378,14 @@ struct Editor
     {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(frame, &ps);
-        // WS_CLIPCHILDREN leaves only the three divider strips exposed.
+        // WS_CLIPCHILDREN keeps the panel and button surfaces intact.
         style.paintDivider(dc, ps.rcPaint, false);
+        toolbar.paintBar(dc, layout.width, style.usesHighContrast());
         const int length = pixels(13, dpi);
         const int half = layout.gap / 2;
-        const int middle = layout.height / 2;
+        const int middle = toolbar.height + layout.height / 2;
         const int x = layout.rightX() + layout.rightWidth / 2;
-        const int y = layout.outlinerHeight + half;
+        const int y = toolbar.height + layout.outlinerHeight + half;
         const int left = layout.leftWidth + half;
         const int right = layout.rightX() - layout.gap + half;
         const int thickness = pixels(2, dpi);
@@ -466,6 +479,7 @@ struct Editor
                 return TRUE;
             }
             if (item.CtlType == ODT_BUTTON) {
+                if (toolbar.draw(item, headingFont, style.usesHighContrast())) return TRUE;
                 style.paintTab(item, content.selected(item.CtlID), dpi);
                 return TRUE;
             }
@@ -485,7 +499,7 @@ struct Editor
                 POINT p;
                 GetCursorPos(&p);
                 ScreenToClient(frame, &p);
-                Divider d = active == Divider::None ? layout.hitTest(p.x, p.y) : active;
+                Divider d = active == Divider::None ? layout.hitTest(p.x, p.y - toolbar.height) : active;
                 if (d != Divider::None) {
                     SetCursor(LoadCursorW(nullptr, d == Divider::Horizontal ? IDC_SIZENS : IDC_SIZEWE));
                     return TRUE;
@@ -494,7 +508,7 @@ struct Editor
             break;
         case WM_LBUTTONDOWN:
             dragOrigin = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-            active = layout.hitTest(dragOrigin.x, dragOrigin.y);
+            active = layout.hitTest(dragOrigin.x, dragOrigin.y - toolbar.height);
             if (active != Divider::None) {
                 dragLayout = layout;
                 SetCapture(frame);
@@ -515,7 +529,7 @@ struct Editor
                 return 0;
             }
             if (active == Divider::None) {
-                hover(layout.hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)));
+                hover(layout.hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) - toolbar.height));
             } else if ((wParam & MK_LBUTTON) && GetCapture() == frame) {
                 dragTo(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             }
@@ -595,6 +609,12 @@ struct Editor
             break;
         }
         case WM_COMMAND:
+            if (HIWORD(wParam) == BN_CLICKED && toolbar.click(LOWORD(wParam))) {
+                hotAxis = -1;
+                navigation.dirty = true;
+                SetFocus(viewport);
+                return 0;
+            }
             if (LOWORD(wParam) == IDM_EDIT_UNDO || LOWORD(wParam) == IDM_EDIT_REDO) {
                 finishGizmoDrag(false);
                 navigation.cancel();

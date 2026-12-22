@@ -70,6 +70,7 @@ void TransformPanel::apply(int field)
     double value;
     wchar_t extra;
     if ((input >> value) && !(input >> extra) && std::isfinite(value)) {
+        if (field < 3) value = grid.quantize(value);
         auto edited = models[selected];
         (edited.*groups[field / 3]).*axes[field % 3] = value;
         if (document.setTransform(selected, edited)) navigation.dirty = true;

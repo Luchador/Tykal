@@ -10,7 +10,8 @@ class SceneRenderer
 {
 public:
     bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
-              int highlight = -1, GizmoMode mode = GizmoMode::Translate);
+              int highlight = -1, GizmoMode mode = GizmoMode::Translate,
+              TransformSettings settings = {});
     int pick(int x, int y, int clientWidth, int clientHeight) const;
     void reset();
 

@@ -51,3 +51,8 @@ BEGIN
     CONTROL "Create", IDOK, "BUTTON", BS_OWNERDRAW | WS_TABSTOP, 100, 69, 72, 20
     CONTROL "Cancel", IDCANCEL, "BUTTON", BS_OWNERDRAW | WS_TABSTOP, 176, 69, 72, 20
 END
+
+IDB_SNAP_OFF BITMAP "toolbar/btn_snap_to_grid_off.bmp"
+IDB_SNAP_ON BITMAP "toolbar/btn_snap_to_grid_on.bmp"
+IDB_GLOBAL BITMAP "toolbar/btn_transform_global.bmp"
+IDB_LOCAL BITMAP "toolbar/btn_transform_local.bmp"
