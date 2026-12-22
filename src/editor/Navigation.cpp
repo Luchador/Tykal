@@ -79,9 +79,9 @@ void Navigation::tick()
             }
         }
     }
-    const int ahead = down('W') - down('S');
+    const int ahead = (looking && down('W')) - down('S');
     const int sideways = down('D') - down('A');
-    const int vertical = down('E') - down('Q');
+    const int vertical = (looking && down('E')) - down('Q');
     if ((ahead || sideways || vertical) && !down(VK_CONTROL) && !down(VK_MENU)) {
         camera.move(ahead, sideways, vertical, seconds);
         dirty = true;

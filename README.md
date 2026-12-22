@@ -31,11 +31,19 @@ Left-click a visible model in the viewport or click its **Scene Outliner** row. 
 
 With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
 
-## Moving a model with the gizmo
+## Transform gizmos
 
-Select a placement and drag an arrow with the left mouse button. Red moves along world X, green along Y and blue along Z. The active arrow turns amber. The **Position** fields update while you drag. Release to commit or press **Esc** to cancel.
+Select a model and release the right mouse button. With the viewport or Scene Outliner focused, press a tool key and drag a handle with the left mouse button.
 
-The gizmo sits at the exported origin and keeps a constant screen size. If the origin is outside the viewport or an axis points straight at the camera, move the camera to see the handle.
+| Key | Tool | How to use it |
+| --- | --- | --- |
+| W | Translate | Drag an arrow along a world axis. This is the starting tool. |
+| E | Rotate | Drag around a ring to change the corresponding rotation in degrees. |
+| R | Scale | Drag a square handle away from the pivot to enlarge along a local axis or toward it to shrink. Drag the center square up or right to enlarge all axes together, down or left to shrink. |
+
+Red controls X, green controls Y and blue controls Z. The active handle turns amber. Properties update as you drag. Release to commit one undo step or press **Esc** to cancel.
+
+The gizmo sits at the exported origin and keeps a constant screen size. Rotation rings follow the X, Y, Z angle fields. Scale handles follow the rotated model and preserve the sign of each scale. Use Properties to restore a zero scale or change its sign. If an axis points directly at the camera or the pivot is offscreen, move the camera for a better view.
 
 ## Undo and redo
 
@@ -100,7 +108,7 @@ Click the viewport to return keyboard focus after using a side panel.
 | Home | Restore the starting view |
 | Esc | Release mouse capture |
 
-The movement keys also work with the right button released. Speed is 1.5 metres per second, including diagonal movement.
+Hold the right mouse button for forward movement with **W** and upward movement with **E**. With it released, **W**, **E** and **R** select gizmos. **A**, **S**, **D** and **Q** continue to move the camera either way. Speed is 1.5 metres per second, including diagonal movement.
 
 ## Build and run on Windows 11 x64
 
@@ -246,8 +254,8 @@ cmake --build build-ninja
 | `src/editor/Scene.cpp` | Placed model instances, shared geometry and edit history |
 | `src/editor/SceneRenderer.cpp` | Perspective rendering and near-plane clipping |
 | `src/editor/Rasterizer.h` | Depth-tested triangles for the viewport and thumbnails |
-| `src/editor/TranslationGizmo.h` | Projected axis handles, hit testing and drag distances |
-| `src/editor/Axes.cpp` | SDL3 drawing of the world axes and translation gizmo |
+| `src/editor/Gizmo.h` | Transform handles, ring hit testing and drag calculations |
+| `src/editor/Axes.cpp` | SDL3 drawing of the world axes and transform gizmos |
 | `src/common/Viewport.h` | Game background and shared redraw events |
 | `resources/Editor.rc` | Native menu and command IDs defined in `Resource.h` |
 | `third_party/SDL3` | SDL 3.4.22 x64 DLL, headers, import libraries and license |

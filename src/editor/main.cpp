@@ -1,7 +1,7 @@
 #include "ContentBrowser.h"
 #include "SceneRenderer.h"
 #include "TransformPanel.h"
-#include "TranslationGizmo.h"
+#include "Gizmo.h"
 #include "Layout.h"
 #include "LevelDocument.h"
 #include "Navigation.h"
@@ -62,14 +62,8 @@ struct Editor
     std::vector<HTREEITEM> rows;
     std::filesystem::path dragging;
     LevelDocument document;
-    struct AxisDrag
-    {
-        TranslationGizmo gizmo;
-        TranslationGizmo::Vec2 mouse;
-        Vec3 pivot;
-        int index, axis;
-    };
-    std::optional<AxisDrag> axisDrag;
+    GizmoMode mode = GizmoMode::Translate;
+    std::optional<GizmoDrag> axisDrag;
     int hotAxis = -1;
     WinTheme style;
     Divider hovered = Divider::None;
@@ -171,7 +165,7 @@ struct Editor
     {
         navigation.dirty = false;
         return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)),
-                                  selectedIndex(), axisDrag ? axisDrag->axis : hotAxis);
+                                  selectedIndex(), axisDrag ? axisDrag->axis : hotAxis, mode);
     }
 
     // The tree's current item is the single source of selection state.
@@ -193,7 +187,7 @@ struct Editor
         navigation.dirty = true;
     }
 
-    TranslationGizmo gizmo() const
+    Gizmo gizmo() const
     {
         const int index = selectedIndex();
         const auto& models = document.scene().instances();
@@ -201,42 +195,54 @@ struct Editor
         if (index < 0 || size_t(index) >= models.size() || !GetClientRect(viewport, &area) ||
             !area.right || !area.bottom) return {};
         return {navigation.camera.projection(area.right, area.bottom), models[index].position,
-                pixels(3, dpi) / 3.0};
+                pixels(3, dpi) / 3.0, mode, models[index].rotationDegrees};
     }
 
-    void slide(LPARAM coordinates)
+    void updateGizmoDrag(LPARAM coordinates)
     {
         POINT mouse{GET_X_LPARAM(coordinates), GET_Y_LPARAM(coordinates)};
         MapWindowPoints(frame, viewport, &mouse, 1);
-        const auto& drag = *axisDrag;
-        const TranslationGizmo::Vec2 point{double(mouse.x), double(mouse.y)};
-        auto model = document.scene().instances()[drag.index];
-        model.position = drag.pivot + drag.gizmo.displacement(drag.axis, point - drag.mouse);
+        auto& drag = *axisDrag;
+        const Gizmo::Vec2 point{double(mouse.x), double(mouse.y)};
+        const auto model = drag.update(point);
         if (document.setTransform(drag.index, model)) {
-            transform.refreshPosition();
+            transform.refreshTransform();
             navigation.dirty = true;
         }
     }
 
-    void finishSlide(bool accept)
+    void finishGizmoDrag(bool accept)
     {
         if (!axisDrag) return;
         axisDrag.reset();
         document.endDrag(accept);
         if (GetCapture() == frame) ReleaseCapture();
         hotAxis = -1;
-        transform.refreshPosition();
+        transform.refreshTransform();
         navigation.dirty = true;
     }
 
     bool handleSelection(const MSG& msg)
     {
         if (axisDrag && msg.message == WM_KEYDOWN) {
-            if (msg.wParam == VK_ESCAPE) finishSlide(false);
+            if (msg.wParam == VK_ESCAPE) finishGizmoDrag(false);
             return true;
         }
         if (!dragging.empty() || GetCapture() != nullptr) return false;
-        const TranslationGizmo::Vec2 mouse{double(GET_X_LPARAM(msg.lParam)), double(GET_Y_LPARAM(msg.lParam))};
+        if (msg.message == WM_KEYDOWN && (msg.hwnd == viewport || msg.hwnd == outliner.body ||
+            msg.hwnd == browser.body || msg.hwnd == frame || msg.hwnd == properties.body) &&
+            !(GetKeyState(VK_RBUTTON) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000) &&
+            !(GetKeyState(VK_MENU) & 0x8000) &&
+            (msg.wParam == 'W' || msg.wParam == 'E' || msg.wParam == 'R')) {
+            if (!(msg.lParam & (1L << 30))) {
+                mode = msg.wParam == 'W' ? GizmoMode::Translate :
+                       msg.wParam == 'E' ? GizmoMode::Rotate : GizmoMode::Scale;
+                hotAxis = -1;
+                navigation.dirty = true;
+            }
+            return true;
+        }
+        const Gizmo::Vec2 mouse{double(GET_X_LPARAM(msg.lParam)), double(GET_Y_LPARAM(msg.lParam))};
         if (msg.hwnd == viewport && (msg.message == WM_MOUSEMOVE || msg.message == WM_MOUSELEAVE)) {
             const int hit = msg.message == WM_MOUSEMOVE ? gizmo().hit(mouse) : -1;
             if (hit != hotAxis) {
@@ -259,7 +265,7 @@ struct Editor
                 if (GetCapture() == frame) {
                     const int index = selectedIndex();
                     document.beginDrag(index);
-                    axisDrag = AxisDrag{handles, mouse, document.scene().instances()[index].position, index, axis};
+                    axisDrag = GizmoDrag{handles, mouse, document.scene().instances()[index], index, axis};
                     navigation.dirty = true;
                 }
                 return true;
@@ -323,8 +329,8 @@ struct Editor
         cancelDrop();
         RECT bounds;
         if (!viewportPoint(pt, bounds)) return;
-        const auto view = navigation.camera.projection(bounds.right, bounds.bottom);
-        if (document.place(frame, file, view.dropPosition(pt.x, pt.y), navigation.camera)) {
+        const auto dropProjection = navigation.camera.projection(bounds.right, bounds.bottom);
+        if (document.place(frame, file, dropProjection.dropPosition(pt.x, pt.y), navigation.camera)) {
             refreshOutliner(int(document.scene().instances().size()) - 1);
             navigation.dirty = true;
             SetFocus(viewport);
@@ -393,14 +399,14 @@ struct Editor
         }
         case WM_ACTIVATE:
             if (LOWORD(wParam) == WA_INACTIVE) {
-                finishSlide(false);
+                finishGizmoDrag(false);
                 cancelDrop();
                 navigation.cancel();
             }
             break;
         case WM_ENTERMENULOOP:
         case WM_ENTERSIZEMOVE:
-            finishSlide(false);
+            finishGizmoDrag(false);
             cancelDrop();
             navigation.cancel();
             break;
@@ -499,7 +505,7 @@ struct Editor
             return 0;
         case WM_MOUSEMOVE:
             if (axisDrag) {
-                slide(lParam);
+                updateGizmoDrag(lParam);
                 return 0;
             }
             if (!dragging.empty()) {
@@ -516,8 +522,8 @@ struct Editor
             return 0;
         case WM_LBUTTONUP:
             if (axisDrag) {
-                slide(lParam);
-                finishSlide(true);
+                updateGizmoDrag(lParam);
+                finishGizmoDrag(true);
                 return 0;
             }
             if (!dragging.empty()) {
@@ -536,13 +542,13 @@ struct Editor
             active = Divider::None;
             break;
         case WM_CAPTURECHANGED:
-            finishSlide(false);
+            finishGizmoDrag(false);
             dragging.clear();
             active = Divider::None;
             InvalidateRect(frame, nullptr, FALSE);
             return 0;
         case WM_CLOSE:
-            finishSlide(false);
+            finishGizmoDrag(false);
             transform.commit();
             cancelDrop();
             navigation.cancel();
@@ -590,7 +596,7 @@ struct Editor
         }
         case WM_COMMAND:
             if (LOWORD(wParam) == IDM_EDIT_UNDO || LOWORD(wParam) == IDM_EDIT_REDO) {
-                finishSlide(false);
+                finishGizmoDrag(false);
                 navigation.cancel();
                 cancelDrop();
                 transform.commit();
@@ -607,7 +613,7 @@ struct Editor
             }
             if (LOWORD(wParam) == IDM_FILE_NEW || LOWORD(wParam) == IDM_FILE_OPEN ||
                 LOWORD(wParam) == IDM_FILE_SAVE) {
-                finishSlide(true);
+                finishGizmoDrag(true);
                 navigation.cancel();
                 cancelDrop();
                 transform.commit();

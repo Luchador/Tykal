@@ -56,7 +56,7 @@ void SceneRenderer::reset()
 }
 
 bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
-                         int highlight)
+                         int highlight, GizmoMode mode)
 {
     owners.clear();
     int width, height;
@@ -120,8 +120,9 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
     }
     if (!drawAxes(renderer, camera, axisWidth)) return false;
     if (selected >= 0 && size_t(selected) < scene.instances().size()) {
-        const auto pivot = scene.instances()[selected].position;
-        const TranslationGizmo gizmo(camera.projection(width, height), pivot, axisWidth / 3.0);
+        const auto& model = scene.instances()[selected];
+        const Gizmo gizmo(camera.projection(width, height), model.position, axisWidth / 3.0,
+                          mode, model.rotationDegrees);
         if (!drawGizmo(renderer, gizmo, highlight)) return false;
     }
     return SDL_RenderPresent(renderer);

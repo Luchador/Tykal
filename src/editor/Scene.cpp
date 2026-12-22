@@ -29,27 +29,25 @@ void Scene::add(const fs::path& file, tykal::math::Vec3 position)
     record({int(placed.size() - 1), std::nullopt, placed.back(), meshes.at(name)});
 }
 
+static bool sameTransform(const tykal::ModelInstance& a, const tykal::ModelInstance& b)
+{
+    const auto same = [](tykal::math::Vec3 lhs, tykal::math::Vec3 rhs) {
+        return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
+    };
+    return same(a.position, b.position) && same(a.rotationDegrees, b.rotationDegrees) && same(a.scale, b.scale);
+}
+
 bool Scene::setTransform(int index, const tykal::ModelInstance& values)
 {
     if (index < 0 || size_t(index) >= placed.size() || !values.validTransform()) return false;
     if (drag && drag->index != index) return false;
     auto& model = placed[index];
-    const auto same = [](tykal::math::Vec3 a, tykal::math::Vec3 b) {
-        return a.x == b.x && a.y == b.y && a.z == b.z;
-    };
-    if (same(model.position, values.position) && same(model.rotationDegrees, values.rotationDegrees) &&
-        same(model.scale, values.scale)) return false;
-    if (drag) {
-        // Mouse movement only previews translation. Commit once on release.
-        if (same(model.position, values.position)) return false;
-        model.position = values.position;
-        return true;
-    }
+    if (sameTransform(model, values)) return false;
     const auto before = model;
     model.position = values.position;
     model.rotationDegrees = values.rotationDegrees;
     model.scale = values.scale;
-    record({index, before, model, {}});
+    if (!drag) record({index, before, model, {}});
     return true;
 }
 
@@ -113,8 +111,7 @@ void Scene::beginDrag(int index)
 
 bool Scene::moved() const
 {
-    const auto delta = placed[drag->index].position - drag->before->position;
-    return delta.x != 0 || delta.y != 0 || delta.z != 0;
+    return !sameTransform(placed[drag->index], *drag->before);
 }
 
 void Scene::endDrag(bool accept)

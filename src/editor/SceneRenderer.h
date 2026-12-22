@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Camera.h"
+#include "Gizmo.h"
 #include "Scene.h"
 #include <SDL3/SDL.h>
 
@@ -10,7 +10,7 @@ class SceneRenderer
 {
 public:
     bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
-              int highlight = -1);
+              int highlight = -1, GizmoMode mode = GizmoMode::Translate);
     int pick(int x, int y, int clientWidth, int clientHeight) const;
     void reset();
 
