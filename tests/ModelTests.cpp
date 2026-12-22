@@ -70,6 +70,14 @@ void test(const fs::path& root)
     scene.add(target, {});
     scene.add(target, {1, 2, 3});
     check(scene.instances().size() == 2 && scene.mesh(target.filename()), "Repeated drops");
+    auto changed = scene.instances()[0];
+    check(!scene.setTransform(0, changed), "Unchanged placement marked dirty");
+    changed.position.x = -7;
+    changed.rotationDegrees.y = 90;
+    changed.scale.z = 0.5;
+    check(scene.setTransform(0, changed) && scene.instances()[0].rotationDegrees.y == 90 &&
+          scene.instances()[1].rotationDegrees.y == 0 && scene.instances()[1].scale.z == 1,
+          "Transform changed another placement");
     auto instances = scene.instances();
     instances.push_back({"missing.glb", {}});
     scene.load(folder, instances);

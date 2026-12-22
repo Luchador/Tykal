@@ -192,6 +192,13 @@ bool LevelDocument::confirmChanges(HWND frame, const Camera& camera)
     return answer == IDNO || (answer == IDYES && save(frame, camera, false));
 }
 
+bool LevelDocument::setTransform(int index, const tykal::ModelInstance& values)
+{
+    if (!current.setTransform(index, values)) return false;
+    sceneChanged = true;
+    return true;
+}
+
 bool LevelDocument::erase(HWND frame, int index, const Camera& camera)
 {
     if (!current.erase(index)) return false;

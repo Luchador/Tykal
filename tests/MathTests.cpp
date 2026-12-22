@@ -1,4 +1,5 @@
 #include "math/Angles.h"
+#include "math/Transform.h"
 #include "math/Vector.h"
 
 #include <cmath>
@@ -25,6 +26,11 @@ bool near(double actual, double expected)
 
 int main()
 {
+    const Transform yaw({1, 2, 3}, {0, 90, 0}, {2, 3, 4});
+    check(near(distance(yaw.point({}), {1, 2, 3}), 0), "Pivot moved");
+    check(near(distance(yaw.point({1, 1, 1}), {5, 5, 1}), 0), "Scale before Y rotation");
+    const Transform xyz({}, {90, 90, 90}, {1, 1, 1});
+    check(near(distance(xyz.point({1, 2, 3}), {3, 2, -1}), 0), "XYZ order");
     constexpr Vec2 v{3, 4};
     constexpr Vec3 a{1, 2, 3};
     constexpr Vec3 b{-2, 5, 1};

@@ -62,14 +62,25 @@ void test(const fs::path& root)
 
     std::ofstream(path) << "TYKAL_LEVEL 1\neditor_camera 1 2 3 0 0\n";
     check(readLevel(path).models.empty(), "Legacy level not empty");
+    std::ofstream(path) << "TYKAL_LEVEL 2\neditor_camera 1 2 3 0 0\nmodels 1\nmodel \"old.glb\" 4 5 6\n";
+    const auto legacy = readLevel(path).models.at(0);
+    check(legacy.position.y == 5 && math::lengthSquared(legacy.rotationDegrees) == 0 &&
+          math::distance(legacy.scale, {1, 1, 1}) == 0, "Wrong legacy transform");
     auto placed = second;
     const auto name = fs::u8path(u8"Room \u6c34.glb");
     placed.models = {{name, {1.25, 0, -3}}, {name, {-2, 5, 0.123456789012345}}};
+    placed.models[1].rotationDegrees = {-45, 30.75, 190};
+    placed.models[1].scale = {0.5, 1.23456789012345, -2};
     writeLevel(path, placed, SaveMode::Replace);
     const auto copy = readLevel(path);
     check(copy.models.size() == 2 && copy.models[0].filename == name && copy.models[1].filename == name &&
           copy.models[0].position.x == 1.25 && copy.models[1].position.y == 5 &&
           copy.models[1].position.z == placed.models[1].position.z, "Instance round-trip failed");
+    check(math::distance(copy.models[1].rotationDegrees, placed.models[1].rotationDegrees) == 0 &&
+          math::distance(copy.models[1].scale, placed.models[1].scale) == 0, "Transform round-trip");
+    placed.models[0].scale.x = std::numeric_limits<double>::quiet_NaN();
+    expectError([&] { writeLevel(path, placed, SaveMode::Replace); });
+    placed.models[0].scale.x = 1;
     placed.models[0].position.y = std::numeric_limits<double>::infinity();
     expectError([&] { writeLevel(path, placed, SaveMode::Replace); });
     check(readLevel(path).models.size() == 2, "Invalid placement changed original");
@@ -83,6 +94,8 @@ void test(const fs::path& root)
         std::ofstream(path) << "TYKAL_LEVEL 2\neditor_camera 0 0 0 0 0\nmodels 1\n" << body;
         expectError([&] { readLevel(path); });
     }
+    std::ofstream(path) << "TYKAL_LEVEL 3\neditor_camera 1 2 3 0 0\nmodels 1\nmodel \"a.glb\" 0 0 0 1 2 3 1 1";
+    expectError([&] { readLevel(path); });
     for (const auto* text : {"", "TYKAL_LEVEL 2\neditor_camera 1 2 3 0 0",
                              "TYKAL_LEVEL 1\neditor_camera 1 2",
                              "TYKAL_LEVEL 1\neditor_camera 0 0 0 0 4",

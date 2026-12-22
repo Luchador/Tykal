@@ -1,0 +1,40 @@
+#pragma once
+
+#include "LevelDocument.h"
+#include "Navigation.h"
+#include "WinTheme.h"
+#include <commctrl.h>
+#include <array>
+
+namespace editor
+{
+class TransformPanel
+{
+public:
+    TransformPanel(LevelDocument& doc, Navigation& nav, const WinTheme& colors)
+        : document(doc), navigation(nav), style(colors) {}
+    bool create(HWND body);
+    void arrange(int dpi, HFONT font);
+    void bind(int index);
+    void commit();
+    bool handleKey(const MSG& msg);
+
+private:
+    LevelDocument& document;
+    Navigation& navigation;
+    const WinTheme& style;
+    HWND panel = nullptr;
+    std::array<HWND, 9> fields{};
+    HFONT font = nullptr;
+    int dpi = 96;
+    int selected = -1;
+    int offset = 0;
+    bool layingOut = false;
+
+    void format(int field);
+    void apply(int field);
+    void scroll(int top);
+    void paint();
+    static LRESULT CALLBACK process(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
+};
+}

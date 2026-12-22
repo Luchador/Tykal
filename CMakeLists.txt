@@ -23,7 +23,7 @@ endif()
 add_library(TykalMath INTERFACE)
 target_include_directories(TykalMath INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(TykalMath INTERFACE cxx_std_17)
-target_sources(TykalMath INTERFACE src/math/Angles.h src/math/Vector.h)
+target_sources(TykalMath INTERFACE src/math/Angles.h src/math/Vector.h src/math/Transform.h)
 
 add_library(TykalModels STATIC src/common/Model.cpp src/common/Model.h)
 target_include_directories(TykalModels SYSTEM PRIVATE third_party/cgltf)
@@ -32,6 +32,8 @@ target_link_libraries(TykalModels PUBLIC TykalMath)
 add_executable(Tykal WIN32 src/game/main.cpp)
 add_executable(TykalEditor WIN32
     src/editor/main.cpp
+    src/editor/TransformPanel.cpp
+    src/editor/TransformPanel.h
     src/editor/Scene.cpp
     src/editor/Scene.h
     src/editor/SceneRenderer.cpp

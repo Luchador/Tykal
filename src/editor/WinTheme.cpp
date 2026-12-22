@@ -241,7 +241,6 @@ void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties)
     const COLORREF body = highContrast ? GetSysColor(COLOR_WINDOW) : rgb(theme::panel);
     const COLORREF text = highContrast ? GetSysColor(COLOR_WINDOWTEXT) : rgb(theme::text);
     setListColors(browser, body, text);
-    setListColors(properties, highContrast ? body : rgb(theme::properties), text);
     TreeView_SetBkColor(outliner, body);
     TreeView_SetTextColor(outliner, text);
     TreeView_SetLineColor(outliner, highContrast ? text : rgb(theme::grip));

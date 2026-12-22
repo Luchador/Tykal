@@ -18,6 +18,7 @@ private:
     int imageWidth = 0, imageHeight = 0;
     std::vector<int> owners;
     std::vector<double> depths;
+    std::vector<Vec3> world;
     std::vector<Vec3> vertices;
 };
 }

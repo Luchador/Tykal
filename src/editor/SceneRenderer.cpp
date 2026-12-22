@@ -1,4 +1,5 @@
 #include "SceneRenderer.h"
+#include "math/Transform.h"
 #include "Axes.h"
 #include "Rasterizer.h"
 #include "Theme.h"
@@ -88,15 +89,18 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             ++index;
             const auto* mesh = scene.mesh(instance.filename);
             if (!mesh) continue;
-            vertices.clear();
-            vertices.reserve(mesh->positions.size());
-            for (auto p : mesh->positions) vertices.push_back(view.toView(p + instance.position));
+            const tykal::math::Transform transform(instance.position, instance.rotationDegrees, instance.scale);
+            world.resize(mesh->positions.size());
+            vertices.resize(world.size());
+            for (size_t i = 0; i < world.size(); ++i) {
+                world[i] = transform.point(mesh->positions[i]);
+                vertices[i] = view.toView(world[i]);
+            }
             for (const auto& [a, b, c] : mesh->triangles) {
                 Vec3 poly[4];
                 const int count = clipNear(vertices[a], vertices[b], vertices[c], poly);
                 if (count < 3) continue;
-                const auto& p = mesh->positions;
-                const auto color = shade(p[a], p[b], p[c], view.eye - instance.position);
+                const auto color = shade(world[a], world[b], world[c], view.eye);
                 RasterPoint points[4];
                 for (int i = 0; i < count; ++i) points[i] = {view.screen(poly[i]), 1.0 / poly[i].z};
                 for (int i = 2; i < count; ++i) {

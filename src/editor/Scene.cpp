@@ -27,6 +27,21 @@ void Scene::add(const fs::path& file, tykal::math::Vec3 position)
     placed.push_back({name, position});
 }
 
+bool Scene::setTransform(int index, const tykal::ModelInstance& values)
+{
+    if (index < 0 || size_t(index) >= placed.size() || !values.validTransform()) return false;
+    auto& model = placed[index];
+    const auto same = [](tykal::math::Vec3 a, tykal::math::Vec3 b) {
+        return a.x == b.x && a.y == b.y && a.z == b.z;
+    };
+    if (same(model.position, values.position) && same(model.rotationDegrees, values.rotationDegrees) &&
+        same(model.scale, values.scale)) return false;
+    model.position = values.position;
+    model.rotationDegrees = values.rotationDegrees;
+    model.scale = values.scale;
+    return true;
+}
+
 bool Scene::erase(int index)
 {
     if (index < 0 || size_t(index) >= placed.size()) return false;

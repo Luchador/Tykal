@@ -31,6 +31,20 @@ Left-click a visible model in the viewport or click its **Scene Outliner** row. 
 
 With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
 
+## Editing a model's transform
+
+Select a placement to show nine numeric fields in **Properties**. Each placement keeps its own transform.
+
+| Group | X, Y and Z values |
+| --- | --- |
+| Position | World coordinates of the exported origin in metres. Y points up. |
+| Rotation | Degrees around the X, Y and Z axes. Change Y to turn a model on the ground. |
+| Scale | Local multipliers. Use 1 for the original size, 0.5 for half size and 2 for double size. |
+
+Press **Enter** or leave a field to apply its value. **Tab** and **Shift+Tab** move between fields. **Esc** restores the active field's previous value. **Ctrl+S** applies the active field and saves the level. Invalid numbers revert to the previous value.
+
+The renderer scales in local space, rotates around fixed X, Y and Z axes in that order, then translates the model. The pivot is the GLB's exported origin. Setting a scale to zero can flatten or hide the model. You can still select it in the Scene Outliner.
+
 ## Working with levels
 
 The editor starts with an untitled view. Source levels live in `assets/levels` at the project root. Git ignores new files under `assets/`, including levels and models. Back up these files separately. Previously tracked assets remain tracked.
@@ -43,14 +57,14 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor reads version 1 camera-only levels and saves version 2. The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` and the world-space origin in metres.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens version 1 and 2 levels and saves version 3. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
-TYKAL_LEVEL 2
+TYKAL_LEVEL 3
 editor_camera 0 2 8 0 0
 models 2
-model "test_model.glb" 0 0 0
-model "test_model.glb" 10 0 0
+model "test_model.glb" 0 0 0 0 0 0 1 1 1
+model "test_model.glb" 10 0 0 0 90 0 1 2 1
 ```
 
 When launched from a build inside the repository, the editor locates the source folder from the executable path. For an external build, launch from the repository or one of its subfolders. A standalone copy outside a checkout uses `assets/levels` beside the executable.
@@ -215,6 +229,8 @@ cmake --build build-ninja
 | `src/editor/Layout.cpp` | Panel sizes, divider hit testing and drag limits |
 | `src/editor/Navigation.cpp` | Viewport focus, mouse look and movement input |
 | `src/editor/Camera.cpp` | Camera orientation, movement, perspective and clipping |
+| `src/editor/TransformPanel.cpp` | Numeric properties for the selected model |
+| `src/math/Transform.h` | Local scale, rotation and translation |
 | `src/editor/Scene.cpp` | Placed model instances and shared geometry |
 | `src/editor/SceneRenderer.cpp` | Perspective rendering and near-plane clipping |
 | `src/editor/Rasterizer.h` | Depth-tested triangles for the viewport and thumbnails |

@@ -1,5 +1,6 @@
 #include "ContentBrowser.h"
 #include "SceneRenderer.h"
+#include "TransformPanel.h"
 #include "Layout.h"
 #include "LevelDocument.h"
 #include "Navigation.h"
@@ -66,6 +67,7 @@ struct Editor
     ContentBrowser content;
     Panel outliner;
     Panel properties;
+    TransformPanel transform{document, navigation, style};
     HFONT headingFont = nullptr;
     int dpi = 96;
     PanelSizes sizes;
@@ -106,6 +108,7 @@ struct Editor
         content.place(browser.heading, layout.leftWidth, layout.height, header, dpi);
         outliner.place(right, 0, layout.rightWidth, layout.outlinerHeight, header);
         properties.place(right, bottom, layout.rightWidth, layout.height - bottom, header);
+        transform.arrange(dpi, headingFont);
         MoveWindow(viewport, layout.viewportX(), 0, layout.viewportWidth(), layout.height, TRUE);
         InvalidateRect(frame, nullptr, FALSE);
     }
@@ -115,7 +118,8 @@ struct Editor
         updateDpi(GetDpiForWindow(frame));
         if (!browser.create(frame, L"Content Browser", WC_LISTVIEWW, LVS_ICON | LVS_AUTOARRANGE | LVS_SHAREIMAGELISTS, 1) ||
             !outliner.create(frame, L"Scene Outliner", WC_TREEVIEWW, TVS_SHOWSELALWAYS | TVS_FULLROWSELECT, 2) ||
-            !properties.create(frame, L"Properties", WC_LISTVIEWW, LVS_REPORT | LVS_NOCOLUMNHEADER, 3)) {
+            !properties.create(frame, L"Properties", WC_STATICW, SS_NOTIFY | WS_CLIPCHILDREN | WS_VSCROLL, 3) ||
+            !transform.create(properties.body)) {
             return SDL_SetError("Could not create the editor panels (Windows error %lu).", GetLastError());
         }
 
@@ -174,6 +178,7 @@ struct Editor
         const auto row = index >= 0 && size_t(index) < rows.size() ? rows[index] : nullptr;
         TreeView_SelectItem(outliner.body, row);
         if (row) TreeView_EnsureVisible(outliner.body, row);
+        transform.bind(selectedIndex());
         navigation.dirty = true;
     }
 
@@ -181,6 +186,7 @@ struct Editor
     {
         if (!dragging.empty() || GetCapture() != nullptr) return false;
         if (msg.hwnd == viewport && msg.message == WM_LBUTTONDOWN) {
+            transform.commit();
             RECT area{};
             GetClientRect(viewport, &area);
             selectModel(sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
@@ -446,6 +452,7 @@ struct Editor
             InvalidateRect(frame, nullptr, FALSE);
             return 0;
         case WM_CLOSE:
+            transform.commit();
             cancelDrop();
             navigation.cancel();
             if (!document.confirmChanges(frame, navigation.camera)) return 0;
@@ -460,6 +467,8 @@ struct Editor
             const auto* header = reinterpret_cast<NMHDR*>(lParam);
             if (header->hwndFrom == outliner.body &&
                 (header->code == TVN_SELCHANGEDW || header->code == TVN_SELCHANGEDA)) {
+                transform.commit();
+                transform.bind(selectedIndex());
                 navigation.dirty = true;
                 return 0;
             }
@@ -487,6 +496,7 @@ struct Editor
                 LOWORD(wParam) == IDM_FILE_SAVE) {
                 navigation.cancel();
                 cancelDrop();
+                transform.commit();
                 if (document.command(frame, LOWORD(wParam), navigation.camera)) refreshOutliner(false);
                 navigation.dirty = true;
                 SetFocus(viewport);
@@ -590,7 +600,7 @@ bool runEditor()
             editor.cancelDrop();
             continue;
         }
-        if (!editor.handleSelection(msg) && (!keys || !TranslateAcceleratorW(hwnd, keys, &msg))) {
+        if (!editor.transform.handleKey(msg) && !editor.handleSelection(msg) && (!keys || !TranslateAcceleratorW(hwnd, keys, &msg))) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

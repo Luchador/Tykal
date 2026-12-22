@@ -19,6 +19,7 @@ public:
 
     static void styleDialog(HWND dialog);
     static INT_PTR paintDialog(UINT message, WPARAM wp, LPARAM lp);
+    bool usesHighContrast() const { return highContrast; }
     void initialize(HWND frame);
     void apply(HWND frame, HWND browser, HWND outliner, HWND properties);
     bool modelPopup(HWND frame, POINT point) const;
