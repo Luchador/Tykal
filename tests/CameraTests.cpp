@@ -1,5 +1,4 @@
 #include "editor/Camera.h"
-#include "editor/Grid.h"
 #include "editor/Gizmo.h"
 
 #include <cmath>
@@ -46,21 +45,6 @@ int main()
     fast.move(1, 1, 0, 0.5, speed.metresPerSecond());
     check(close(tykal::math::distance(startPosition, fast.position()), 50), "Adjusted diagonal speed");
 
-    // Looking straight down at ten pixels per cell, centred on a pixel.
-    for (int step = 0; step < 5; ++step) {
-        TransformSettings settings;
-        settings.step = step;
-        const double spacing = settings.spacing();
-        const Projection overhead{{0, 10 * spacing, 0}, {1, 0, 0}, {0, 0, -1}, {0, -1, 0},
-                                  100, 20.5, 20.5};
-        std::vector<std::uint32_t> frame(48 * 41);
-        std::vector<double> depths(41 * 41);
-        depths[15 * 41 + 20] = 2 / overhead.eye.y;
-        drawGrid(overhead, spacing, 1, 41, 41, depths, frame.data(), 48);
-        check(frame[15 * 48 + 10] && frame[15 * 48 + 30] && !frame[15 * 48 + 15], "Grid spacing");
-        check(frame[10 * 48 + 15] && !frame[15 * 48 + 20] && !frame[15 * 48 + 41],
-              "Grid depth or pitch");
-    }
     Camera camera;
     const auto view = camera.projection(800, 600);
     check(close(tykal::math::length(view.dropPosition(400, 300)), 0), "Center drop missed origin");

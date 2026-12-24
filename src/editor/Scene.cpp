@@ -84,7 +84,7 @@ int Scene::replay(const Edit& edit, bool forward)
     const auto& value = forward ? edit.after : edit.before;
     if (!value) {
         remove(edit.index);
-        return -1;
+        return edit.source;
     }
     if (edit.before && edit.after) {
         placed[edit.index] = *value;
@@ -105,10 +105,16 @@ int Scene::redo()
     return canRedo() && !drag ? replay(history[cursor++], true) : -1;
 }
 
-void Scene::beginDrag(int index)
+int Scene::beginDrag(int index, bool duplicate)
 {
-    if (!drag && index >= 0 && size_t(index) < placed.size())
-        drag = Edit{index, placed[index], std::nullopt, {}};
+    if (drag || index < 0 || size_t(index) >= placed.size()) return -1;
+    drag = Edit{index, placed[index], std::nullopt, {}};
+    if (duplicate) {
+        drag->source = index;
+        drag->index = int(placed.size());
+        placed.push_back(*drag->before);
+    }
+    return drag->index;
 }
 
 bool Scene::moved() const
@@ -116,16 +122,26 @@ bool Scene::moved() const
     return !sameTransform(placed[drag->index], *drag->before);
 }
 
-void Scene::endDrag(bool accept)
+int Scene::endDrag(bool accept)
 {
-    if (!drag) return;
-    if (!accept) {
-        placed[drag->index] = *drag->before;
-    } else if (moved()) {
-        drag->after = placed[drag->index];
+    if (!drag) return -1;
+    int selection = drag->index;
+    if (accept && moved()) {
+        drag->after = placed[selection];
+        if (drag->source >= 0) {
+            // Record only the final insertion so one undo removes the copy.
+            drag->geometry = meshes.at(drag->after->filename);
+            drag->before.reset();
+        }
         record(std::move(*drag));
+    } else if (drag->source >= 0) {
+        placed.pop_back();
+        selection = drag->source;
+    } else if (!accept) {
+        placed[selection] = *drag->before;
     }
     drag.reset();
+    return selection;
 }
 
 void Scene::load(const fs::path& directory, Instances models)

@@ -63,7 +63,6 @@ add_executable(TykalEditor WIN32
     src/editor/Camera.cpp
     src/editor/Camera.h
     src/editor/CameraSpeed.h
-    src/editor/Grid.h
     src/editor/Navigation.cpp
     src/editor/Navigation.h
     src/editor/Layout.cpp

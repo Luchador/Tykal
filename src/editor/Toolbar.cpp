@@ -126,6 +126,14 @@ void Toolbar::adjust(int direction)
     update();
 }
 
+void Toolbar::repaintSlider() const
+{
+    // The trackbar starts at zero size. Recompute the thumb after layout
+    // and repaint the full custom track even when Windows copies old pixels.
+    SendMessageW(slider, TBM_SETPOS, FALSE, speed.position());
+    RedrawWindow(slider, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+}
+
 void Toolbar::scroll()
 {
     speed.set(int(SendMessageW(slider, TBM_GETPOS, 0, 0)));
@@ -172,7 +180,8 @@ void Toolbar::arrange(int newDpi, int available, int width)
     const int track = std::clamp(width - pixels(463, dpi), 0, pixels(206, dpi));
     captionRect = {std::max(pixels(286, dpi), right - track - pixels(157, dpi)), 0,
                    right - track - pixels(8, dpi), height - 1};
-    MoveWindow(slider, right - track, y, track, pixels(34, dpi), TRUE);
+    MoveWindow(slider, right - track, y, track, pixels(34, dpi), FALSE);
+    repaintSlider();
     MoveWindow(snap, pixels(8, dpi), y, pixels(166, dpi), pixels(34, dpi), TRUE);
     MoveWindow(space, pixels(182, dpi), y, pixels(98, dpi), pixels(34, dpi), TRUE);
 }

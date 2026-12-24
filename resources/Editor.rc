@@ -16,10 +16,6 @@ BEGIN
         MENUITEM "&Undo\tCtrl+Z", IDM_EDIT_UNDO
         MENUITEM "&Redo\tCtrl+Y", IDM_EDIT_REDO
     END
-    POPUP "&View"
-    BEGIN
-        MENUITEM "Toggle &Grid\tG", IDM_VIEW_GRID, CHECKED
-    END
 END
 
 IDR_SHORTCUTS ACCELERATORS

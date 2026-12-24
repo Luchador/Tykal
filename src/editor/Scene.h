@@ -25,8 +25,9 @@ public:
     void markSaved() { saved = cursor; }
     int undo();
     int redo();
-    void beginDrag(int index);
-    void endDrag(bool accept);
+    // Return the instance to select at each end of the drag.
+    int beginDrag(int index, bool duplicate = false);
+    int endDrag(bool accept);
 
 private:
     using Instance = tykal::ModelInstance;
@@ -36,6 +37,7 @@ private:
         int index;
         std::optional<Instance> before, after;
         Mesh geometry; // Keep deleted meshes available without rereading the GLB.
+        int source = -1; // Restore the original selection when undoing a duplicate.
     };
     std::vector<Edit> history;
     size_t cursor = 0;

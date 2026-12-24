@@ -19,6 +19,7 @@ public:
     bool create(HWND frame);
     void arrange(int dpi, int available, int width);
     bool isSlider(HWND control) const { return slider && control == slider; }
+    void repaintSlider() const;
     void scroll();
     void wheel(int delta);
     void paintSlider(HDC dc) const;

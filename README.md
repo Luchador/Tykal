@@ -41,8 +41,6 @@ The toolbar spans the editor below the menu. Its settings apply to the current e
 
 The editor looks for `btn_snap_to_grid_off`, `btn_snap_to_grid_on`, `btn_transform_global` and `btn_transform_local` in `assets/textures/editor` at startup. It tries PNG, WebP and BMP in that order. Embedded icons provide a fallback if the files or Windows image codecs are unavailable.
 
-The viewport grid starts visible on the XZ plane at Y = 0. Press **G** or choose **View → Toggle Grid** to show or hide it. Its spacing follows the selected translation step even when snapping is off. Hiding the grid leaves snapping unchanged.
-
 ## Transform gizmos
 
 Select a model and release the right mouse button. With the viewport or Scene Outliner focused, press a tool key and drag a handle with the left mouse button.
@@ -50,6 +48,7 @@ Select a model and release the right mouse button. With the viewport or Scene Ou
 | Key | Tool | How to use it |
 | --- | --- | --- |
 | W | Translate | Drag an arrow along the selected axis. This is the starting tool. |
+| Shift + drag a translation arrow | Duplicate | Hold Shift as you start dragging to move a copy. The original stays in place. Escape or finishing at the starting position discards the copy. Undo and Redo treat the entire operation as one edit. |
 | E | Rotate | Drag around a ring to rotate around its axis. |
 | R | Scale | Drag a square handle away from the pivot to enlarge along the selected axis or toward it to shrink. Drag the center square up or right to enlarge all axes together, down or left to shrink. |
 
@@ -115,7 +114,6 @@ Click the viewport to return keyboard focus after using a side panel.
 | --- | --- |
 | Hold right mouse button and move the mouse | Look around. Release to restore the pointer. |
 | Hold right mouse button and scroll in the viewport | Scroll up to speed up the camera or down to slow it down. |
-| G | Toggle the ground grid. |
 | W / S | Fly forward / backward in the direction of view |
 | A / D | Strafe left / right |
 | Q / E | Move down / up along world Y |

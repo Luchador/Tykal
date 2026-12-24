@@ -173,6 +173,37 @@ void test(const fs::path& root)
     scene.undo();
     check(!scene.mesh("missing.glb") && scene.instances().size() == 3, "Missing asset history");
 
+    instances[0].shear.x = 0.125;
+    scene.load(folder, instances);
+    const auto* originalMesh = scene.mesh(target.filename());
+    const int copy = scene.beginDrag(0, true);
+    check(copy == 3 && scene.instances().size() == 4, "Duplicate should append a placement");
+    auto movedCopy = scene.instances()[copy];
+    check(movedCopy.filename == target.filename() && movedCopy.rotationDegrees.y == 90 &&
+          movedCopy.scale.z == 0.5 && movedCopy.shear.x == 0.125, "Duplicate lost the original transform");
+    movedCopy.position.x = 8;
+    scene.setTransform(copy, movedCopy);
+    movedCopy.position.x = 12;
+    scene.setTransform(copy, movedCopy);
+    check(scene.endDrag(true) == copy && scene.instances()[0].position.x == -7 &&
+          scene.instances()[copy].position.x == 12 && scene.changed(), "Duplicate moved the original");
+    check(scene.undo() == 0 && !scene.changed() && !scene.canUndo() && scene.instances().size() == 3,
+          "Undo should remove the copy and reselect the original");
+    scene.beginDrag(0, true);
+    scene.setTransform(copy, movedCopy);
+    check(scene.endDrag(false) == 0 && scene.instances().size() == 3 && !scene.changed() && scene.canRedo(),
+          "Cancelled duplication affected history");
+    scene.beginDrag(0, true);
+    check(scene.endDrag(true) == 0 && scene.instances().size() == 3 && !scene.changed(),
+          "Shift-click created a duplicate without movement");
+    scene.beginDrag(0, true);
+    scene.setTransform(copy, movedCopy);
+    scene.setTransform(copy, instances[0]);
+    check(scene.endDrag(true) == 0 && scene.instances().size() == 3 && scene.canRedo(),
+          "Returning to the starting position left a duplicate");
+    check(scene.redo() == copy && scene.instances()[copy].position.x == 12 &&
+          scene.mesh(target.filename()) == originalMesh, "Redo should restore the final copy and reuse its mesh");
+
     std::vector<double> depth(16);
     int pixels[16]{};
     std::vector<int> owners(16, -1);

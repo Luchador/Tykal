@@ -220,8 +220,9 @@ struct Editor
     {
         if (!axisDrag) return;
         axisDrag.reset();
-        document.endDrag(accept);
+        const int selection = document.endDrag(accept);
         if (GetCapture() == frame) ReleaseCapture();
+        if (rows.size() != document.scene().instances().size()) refreshOutliner(selection);
         hotAxis = -1;
         transform.refreshTransform();
         navigation.dirty = true;
@@ -234,12 +235,6 @@ struct Editor
             toolbar.wheel(GET_WHEEL_DELTA_WPARAM(msg.wParam));
             return true;
         }
-        if (msg.message == WM_KEYDOWN && msg.wParam == 'G' && !axisDrag && dragging.empty() &&
-            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
-            !IsChild(properties.body, msg.hwnd)) {
-            if (!(msg.lParam & (1L << 30))) SendMessageW(frame, WM_COMMAND, IDM_VIEW_GRID, 0);
-            return true;
-        }
         if (axisDrag && msg.message == WM_KEYDOWN) {
             if (msg.wParam == VK_ESCAPE) finishGizmoDrag(false);
             return true;
@@ -248,10 +243,7 @@ struct Editor
         if (msg.message == WM_KEYDOWN && (msg.wParam == VK_OEM_4 || msg.wParam == VK_OEM_6) &&
             !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
             !(GetKeyState(VK_SHIFT) & 0x8000)) {
-            if (!(msg.lParam & (1L << 30))) {
-                toolbar.adjust(msg.wParam == VK_OEM_4 ? -1 : 1);
-                navigation.dirty = true;
-            }
+            if (!(msg.lParam & (1L << 30))) toolbar.adjust(msg.wParam == VK_OEM_4 ? -1 : 1);
             return true;
         }
         if (msg.message == WM_KEYDOWN && (msg.hwnd == viewport || msg.hwnd == outliner.body ||
@@ -288,8 +280,13 @@ struct Editor
                 navigation.cancel();
                 SetCapture(frame);
                 if (GetCapture() == frame) {
-                    const int index = selectedIndex();
-                    document.beginDrag(index);
+                    const bool duplicate = mode == GizmoMode::Translate && (msg.wParam & MK_SHIFT);
+                    const int index = document.beginDrag(selectedIndex(), duplicate);
+                    if (index < 0) {
+                        ReleaseCapture();
+                        return true;
+                    }
+                    if (duplicate) refreshOutliner(index);
                     axisDrag = GizmoDrag{handles, mouse, document.scene().instances()[index], index, axis};
                     navigation.dirty = true;
                 }
@@ -639,13 +636,6 @@ struct Editor
             break;
         }
         case WM_COMMAND:
-            if (LOWORD(wParam) == IDM_VIEW_GRID) {
-                sceneRenderer.gridVisible = !sceneRenderer.gridVisible;
-                CheckMenuItem(GetMenu(frame), IDM_VIEW_GRID, MF_BYCOMMAND |
-                              (sceneRenderer.gridVisible ? MF_CHECKED : MF_UNCHECKED));
-                navigation.dirty = true;
-                return 0;
-            }
             if (HIWORD(wParam) == BN_CLICKED && toolbar.click(LOWORD(wParam))) {
                 hotAxis = -1;
                 navigation.dirty = true;
@@ -763,6 +753,7 @@ bool runEditor()
 
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
+    editor.toolbar.repaintSlider();
     SetFocus(editor.viewport);
     if (!editor.draw()) {
         DestroyWindow(hwnd);

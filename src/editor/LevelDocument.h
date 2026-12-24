@@ -11,8 +11,8 @@ class LevelDocument
 {
 public:
     const Scene& scene() const { return current; }
-    void beginDrag(int index) { current.beginDrag(index); }
-    void endDrag(bool accept) { current.endDrag(accept); }
+    int beginDrag(int index, bool duplicate) { return current.beginDrag(index, duplicate); }
+    int endDrag(bool accept) { return current.endDrag(accept); }
     int undo() { return current.undo(); }
     int redo() { return current.redo(); }
     bool place(HWND frame, const std::filesystem::path& model, Vec3 position, const Camera& camera);

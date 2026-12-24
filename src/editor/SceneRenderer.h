@@ -9,7 +9,6 @@ namespace editor
 class SceneRenderer
 {
 public:
-    bool gridVisible = true;
     bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
               int highlight = -1, GizmoMode mode = GizmoMode::Translate,
               TransformSettings settings = {});
