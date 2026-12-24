@@ -9,6 +9,8 @@ class Navigation
 {
 public:
     Camera camera;
+    CameraSpeed speed;
+    bool isLooking() const { return looking; }
     bool dirty = false;
 
     bool attach(HWND viewport);

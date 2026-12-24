@@ -12,7 +12,6 @@ namespace
 {
 constexpr double sensitivity = math::radians(0.15);
 constexpr double pitchLimit = math::radians(89.0);
-constexpr double speed = 1.5; // metres per second
 constexpr double verticalFov = math::radians(60.0);
 }
 
@@ -38,7 +37,7 @@ void Camera::look(double dx, double dy)
     pitch = std::clamp(pitch - dy * sensitivity, -pitchLimit, pitchLimit);
 }
 
-void Camera::move(double ahead, double sideways, double up, double seconds)
+void Camera::move(double ahead, double sideways, double up, double seconds, double speed)
 {
     const Vec3 direction = forward() * ahead + right() * sideways + math::axisY * up;
     eye = eye + math::normalized(direction) * (speed * seconds);

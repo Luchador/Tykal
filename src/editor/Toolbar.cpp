@@ -5,6 +5,8 @@
 #include "Resource.h"
 
 #include <wincodec.h>
+#include <commctrl.h>
+#include <cwchar>
 #include <string>
 
 namespace editor
@@ -64,7 +66,12 @@ bool Toolbar::create(HWND frame)
     };
     snap = button(IDC_GRID_SNAP);
     space = button(IDC_TRANSFORM_SPACE);
-    if (!snap || !space) return false;
+    slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"Camera speed",
+                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
+                             0, 0, 0, 0, frame, reinterpret_cast<HMENU>(INT_PTR(IDC_CAMERA_SPEED)), instance, nullptr);
+    if (!snap || !space || !slider) return false;
+    SendMessageW(slider, TBM_SETRANGE, FALSE, MAKELPARAM(0, CameraSpeed::maximum));
+    SendMessageW(slider, TBM_SETPOS, TRUE, speed.position());
     constexpr const wchar_t* names[] = {L"btn_snap_to_grid_off", L"btn_snap_to_grid_on",
                                         L"btn_transform_global", L"btn_transform_local"};
     constexpr int ids[] = {IDB_SNAP_OFF, IDB_SNAP_ON, IDB_GLOBAL, IDB_LOCAL};
@@ -119,20 +126,71 @@ void Toolbar::adjust(int direction)
     update();
 }
 
-void Toolbar::arrange(int newDpi, int available)
+void Toolbar::scroll()
+{
+    speed.set(int(SendMessageW(slider, TBM_GETPOS, 0, 0)));
+    InvalidateRect(GetParent(slider), &captionRect, FALSE);
+}
+
+void Toolbar::wheel(int delta)
+{
+    speed.wheel(delta);
+    SendMessageW(slider, TBM_SETPOS, TRUE, speed.position());
+    InvalidateRect(GetParent(slider), &captionRect, FALSE);
+}
+
+void Toolbar::paintSlider(HDC dc) const
+{
+    RECT area{}, thumb{};
+    GetClientRect(slider, &area);
+    SendMessageW(slider, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
+    const int saved = SaveDC(dc);
+    const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+    const auto fill = [&](RECT rect, SDL_Color color) {
+        SetDCBrushColor(dc, rgb(color));
+        FillRect(dc, &rect, brush);
+    };
+    fill(area, theme::panel);
+    const LONG middle = area.bottom / 2;
+    const LONG x = (thumb.left + thumb.right) / 2;
+    const int half = pixels(2, dpi);
+    const int grip = pixels(5, dpi);
+    const int tall = pixels(9, dpi);
+    fill({grip, middle - half, area.right - grip, middle + half}, theme::grip);
+    fill({grip, middle - half, x, middle + half}, theme::accent);
+    fill({x - grip, middle - tall, x + grip, middle + tall},
+         GetFocus() == slider ? theme::accent : theme::text);
+    RestoreDC(dc, saved);
+}
+
+void Toolbar::arrange(int newDpi, int available, int width)
 {
     dpi = newDpi;
     height = std::min(available, pixels(45, dpi));
     const int y = pixels(5, dpi);
+    const int right = width - pixels(12, dpi);
+    const int track = std::clamp(width - pixels(463, dpi), 0, pixels(206, dpi));
+    captionRect = {std::max(pixels(286, dpi), right - track - pixels(157, dpi)), 0,
+                   right - track - pixels(8, dpi), height - 1};
+    MoveWindow(slider, right - track, y, track, pixels(34, dpi), TRUE);
     MoveWindow(snap, pixels(8, dpi), y, pixels(166, dpi), pixels(34, dpi), TRUE);
     MoveWindow(space, pixels(182, dpi), y, pixels(98, dpi), pixels(34, dpi), TRUE);
 }
 
-void Toolbar::paintBar(HDC dc, int width, bool contrast) const
+void Toolbar::paintBar(HDC dc, int width, HFONT font, bool contrast) const
 {
+    const int saved = SaveDC(dc);
     RECT bar{0, 0, width, height - 1};
     SetDCBrushColor(dc, contrast ? GetSysColor(COLOR_BTNFACE) : rgb(theme::panel));
     FillRect(dc, &bar, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    if (font) SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, contrast ? GetSysColor(COLOR_BTNTEXT) : rgb(theme::text));
+    wchar_t label[48]{};
+    std::swprintf(label, 48, L"Camera  %.3g m/s", speed.metresPerSecond());
+    RECT rect = captionRect;
+    DrawTextW(dc, label, -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+    RestoreDC(dc, saved);
 }
 
 bool Toolbar::draw(const DRAWITEMSTRUCT& item, HFONT font, bool contrast) const

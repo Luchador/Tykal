@@ -356,6 +356,10 @@ bool WinTheme::paintMenu(const DRAWITEMSTRUCT& item, int dpi) const
     if (item.itemState & ODS_NOACCEL) flags |= DT_HIDEPREFIX;
     if (entry->top) flags |= DT_CENTER;
     else rect.left += pixels(12, dpi);
+    if (item.itemState & ODS_CHECKED) {
+        DrawTextW(dc, L"\u2713", 1, &rect, DT_SINGLELINE | DT_VCENTER);
+        rect.left += pixels(20, dpi);
+    }
     const auto tab = entry->label.find(L'\t');
     if (tab != std::wstring::npos) {
         rect.right -= pixels(12, dpi);

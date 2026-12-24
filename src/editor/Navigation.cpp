@@ -83,7 +83,7 @@ void Navigation::tick()
     const int sideways = down('D') - down('A');
     const int vertical = (looking && down('E')) - down('Q');
     if ((ahead || sideways || vertical) && !down(VK_CONTROL) && !down(VK_MENU)) {
-        camera.move(ahead, sideways, vertical, seconds);
+        camera.move(ahead, sideways, vertical, seconds, speed.metresPerSecond());
         dirty = true;
     } else if (!looking) {
         cancel();

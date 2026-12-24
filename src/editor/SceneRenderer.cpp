@@ -1,4 +1,5 @@
 #include "SceneRenderer.h"
+#include "Grid.h"
 #include "math/Transform.h"
 #include "Axes.h"
 #include "Rasterizer.h"
@@ -64,7 +65,8 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
     if (!SDL_GetRenderOutputSize(renderer, &width, &height) ||
         !SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, 255) || !SDL_RenderClear(renderer)) return false;
     if (width <= 0 || height <= 0) return true;
-    if (!scene.instances().empty()) {
+    const bool hasModels = !scene.instances().empty();
+    if (gridVisible || hasModels) {
         if (texture && (texture->w != width || texture->h != height)) reset();
         if (!texture) {
             texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
@@ -74,8 +76,11 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         const auto view = camera.projection(width, height);
         imageWidth = width;
         imageHeight = height;
-        owners.assign(size_t(width) * height, -1);
-        depths.assign(size_t(width) * height, 0.0);
+        depths.clear();
+        if (hasModels) {
+            owners.assign(size_t(width) * height, -1);
+            depths.assign(size_t(width) * height, 0.0);
+        }
         void* data;
         int pitch;
         if (!SDL_LockTexture(texture, nullptr, &data, &pitch)) return false;
@@ -110,7 +115,10 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
                 }
             }
         }
-        if (selected >= 0) {
+        if (gridVisible) {
+            drawGrid(view, settings.spacing(), axisWidth / 3.0, width, height, depths, pixels, stride);
+        }
+        if (hasModels && selected >= 0) {
             constexpr auto amber = theme::outline;
             constexpr Uint32 color = 0xff000000u | (Uint32(amber.r) << 16) | (Uint32(amber.g) << 8) | amber.b;
             outlineSelection(owners, width, height, selected, std::max(1, int(axisWidth)), pixels, stride, color);

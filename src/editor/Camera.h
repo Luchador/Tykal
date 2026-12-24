@@ -1,6 +1,7 @@
 #pragma once
 
 #include "math/Vector.h"
+#include "CameraSpeed.h"
 
 namespace editor
 {
@@ -39,7 +40,8 @@ public:
     }
 
     void look(double dx, double dy);
-    void move(double forward, double right, double up, double seconds);
+    void move(double forward, double right, double up, double seconds,
+              double speed = CameraSpeed::defaultRate);
     Vec3 position() const { return eye; }
 
     Projection projection(int width, int height) const;

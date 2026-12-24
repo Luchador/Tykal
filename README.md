@@ -35,11 +35,13 @@ With the viewport or Scene Outliner focused, press **Delete** to remove the sele
 
 The toolbar spans the editor below the menu. Its settings apply to the current editor session. Changing them leaves existing placements untouched.
 
-- **Snap** starts off with **1 m** selected. Click the grid to toggle snapping. Press **[** for a smaller step or **]** for a larger step. The choices are 0.01, 0.1, 1, 10 and 100 metres. The current step remains visible when snapping is off.
+- **Snap** starts off with **1 m** selected. Click the grid icon to toggle snapping. Press **[** for a smaller step or **]** for a larger step. The choices are 0.01, 0.1, 1, 10 and 100 metres. The current step remains visible when snapping is off.
 - **World / Local** starts in World. Click the globe or cube to switch between fixed world axes and the selected model's rotated axes. The choice affects translation, rotation and scale.
 - With snapping on, dropping a model rounds its position to the world grid. Numeric Position fields round the edited world coordinate. World translation snaps the active coordinate. Local translation snaps distance from the start of the drag along the rotated axis. Rotation and scale remain continuous.
 
 The editor looks for `btn_snap_to_grid_off`, `btn_snap_to_grid_on`, `btn_transform_global` and `btn_transform_local` in `assets/textures/editor` at startup. It tries PNG, WebP and BMP in that order. Embedded icons provide a fallback if the files or Windows image codecs are unavailable.
+
+The viewport grid starts visible on the XZ plane at Y = 0. Press **G** or choose **View → Toggle Grid** to show or hide it. Its spacing follows the selected translation step even when snapping is off. Hiding the grid leaves snapping unchanged.
 
 ## Transform gizmos
 
@@ -112,13 +114,17 @@ Click the viewport to return keyboard focus after using a side panel.
 | Input | Action |
 | --- | --- |
 | Hold right mouse button and move the mouse | Look around. Release to restore the pointer. |
+| Hold right mouse button and scroll in the viewport | Scroll up to speed up the camera or down to slow it down. |
+| G | Toggle the ground grid. |
 | W / S | Fly forward / backward in the direction of view |
 | A / D | Strafe left / right |
 | Q / E | Move down / up along world Y |
 | Home | Restore the starting view |
 | Esc | Release mouse capture |
 
-Hold the right mouse button for forward movement with **W** and upward movement with **E**. With it released, **W**, **E** and **R** select gizmos. **A**, **S**, **D** and **Q** continue to move the camera either way. Speed is 1.5 metres per second, including diagonal movement.
+Hold the right mouse button for forward movement with **W** and upward movement with **E**. With it released, **W**, **E** and **R** select gizmos. **A**, **S**, **D** and **Q** continue to move the camera either way.
+
+The **Camera** slider on the right of the toolbar controls movement speed from 0.1 to 100 m/s. It starts at 1.5 m/s and updates as you adjust speed with the wheel. Diagonal movement uses the same speed.
 
 ## Build and run on Windows 11 x64
 

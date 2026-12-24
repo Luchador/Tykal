@@ -72,7 +72,7 @@ struct Editor
     ContentBrowser content;
     Panel outliner;
     Panel properties;
-    Toolbar toolbar;
+    Toolbar toolbar{navigation.speed};
     TransformPanel transform{document, navigation, style, toolbar.settings};
     HFONT headingFont = nullptr;
     int dpi = 96;
@@ -107,7 +107,7 @@ struct Editor
             return;
         }
 
-        toolbar.arrange(dpi, area.bottom);
+        toolbar.arrange(dpi, area.bottom, area.right);
         const int top = toolbar.height;
         layout = computeLayout(area.right, area.bottom - top, dpi, sizes);
         const int header = pixels(33, dpi);
@@ -229,6 +229,17 @@ struct Editor
 
     bool handleSelection(const MSG& msg)
     {
+        if (msg.message == WM_MOUSEWHEEL && navigation.isLooking() &&
+            (GET_KEYSTATE_WPARAM(msg.wParam) & MK_RBUTTON)) {
+            toolbar.wheel(GET_WHEEL_DELTA_WPARAM(msg.wParam));
+            return true;
+        }
+        if (msg.message == WM_KEYDOWN && msg.wParam == 'G' && !axisDrag && dragging.empty() &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            !IsChild(properties.body, msg.hwnd)) {
+            if (!(msg.lParam & (1L << 30))) SendMessageW(frame, WM_COMMAND, IDM_VIEW_GRID, 0);
+            return true;
+        }
         if (axisDrag && msg.message == WM_KEYDOWN) {
             if (msg.wParam == VK_ESCAPE) finishGizmoDrag(false);
             return true;
@@ -237,7 +248,10 @@ struct Editor
         if (msg.message == WM_KEYDOWN && (msg.wParam == VK_OEM_4 || msg.wParam == VK_OEM_6) &&
             !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
             !(GetKeyState(VK_SHIFT) & 0x8000)) {
-            if (!(msg.lParam & (1L << 30))) toolbar.adjust(msg.wParam == VK_OEM_4 ? -1 : 1);
+            if (!(msg.lParam & (1L << 30))) {
+                toolbar.adjust(msg.wParam == VK_OEM_4 ? -1 : 1);
+                navigation.dirty = true;
+            }
             return true;
         }
         if (msg.message == WM_KEYDOWN && (msg.hwnd == viewport || msg.hwnd == outliner.body ||
@@ -380,7 +394,7 @@ struct Editor
         HDC dc = BeginPaint(frame, &ps);
         // WS_CLIPCHILDREN keeps the panel and button surfaces intact.
         style.paintDivider(dc, ps.rcPaint, false);
-        toolbar.paintBar(dc, layout.width, style.usesHighContrast());
+        toolbar.paintBar(dc, layout.width, headingFont, style.usesHighContrast());
         const int length = pixels(13, dpi);
         const int half = layout.gap / 2;
         const int middle = toolbar.height + layout.height / 2;
@@ -574,8 +588,24 @@ struct Editor
                 return 0;
             }
             break;
+        case WM_HSCROLL:
+            if (toolbar.isSlider(reinterpret_cast<HWND>(lParam))) {
+                toolbar.scroll();
+                if (LOWORD(wParam) == TB_ENDTRACK && viewport) SetFocus(viewport);
+                return 0;
+            }
+            break;
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (toolbar.isSlider(header->hwndFrom) && header->code == NM_CUSTOMDRAW &&
+                !style.usesHighContrast()) {
+                const auto* customDraw = reinterpret_cast<NMCUSTOMDRAW*>(lParam);
+                if (customDraw->dwDrawStage == CDDS_PREPAINT) {
+                    toolbar.paintSlider(customDraw->hdc);
+                    return CDRF_SKIPDEFAULT;
+                }
+                return CDRF_DODEFAULT;
+            }
             if (header->hwndFrom == outliner.body &&
                 (header->code == TVN_SELCHANGEDW || header->code == TVN_SELCHANGEDA)) {
                 transform.commit();
@@ -609,6 +639,13 @@ struct Editor
             break;
         }
         case WM_COMMAND:
+            if (LOWORD(wParam) == IDM_VIEW_GRID) {
+                sceneRenderer.gridVisible = !sceneRenderer.gridVisible;
+                CheckMenuItem(GetMenu(frame), IDM_VIEW_GRID, MF_BYCOMMAND |
+                              (sceneRenderer.gridVisible ? MF_CHECKED : MF_UNCHECKED));
+                navigation.dirty = true;
+                return 0;
+            }
             if (HIWORD(wParam) == BN_CLICKED && toolbar.click(LOWORD(wParam))) {
                 hotAxis = -1;
                 navigation.dirty = true;
@@ -686,7 +723,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 bool runEditor()
 {
     HINSTANCE instance = GetModuleHandleW(nullptr);
-    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES};
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_BAR_CLASSES};
     WNDCLASSW frame{};
     frame.hInstance = instance;
     frame.lpfnWndProc = windowProc;
