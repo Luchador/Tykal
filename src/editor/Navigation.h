@@ -11,6 +11,7 @@ public:
     Camera camera;
     CameraSpeed speed;
     bool isLooking() const { return looking; }
+    void usedWheel() { menuClick = false; }
     bool dirty = false;
 
     bool attach(HWND viewport);
@@ -20,6 +21,9 @@ public:
 private:
     HWND window = nullptr;
     bool looking = false;
+    bool menuClick = false;
+    bool centred = false;
+    void trackLook();
     POINT savedCursor{};
     POINT center{};
     UINT_PTR timer = 0;

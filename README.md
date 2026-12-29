@@ -17,6 +17,27 @@ In Blender, export with **+Y Up** and mesh compression disabled. Embed all image
 
 **Textures** and **Particles** are empty for now.
 
+## Creating level geometry
+
+Right-click in the viewport and choose **Create**. Right-drag still looks around. Moving the camera or adjusting its speed while holding the right button suppresses the menu.
+
+The click places the centre of the footprint on the Y = 0 plane, using the same snapping and five-metre fallback as a model drop. Solids extend upward along Y. The new shape is immediately selected in the Scene Outliner and outlined in amber.
+
+| Shape | Initial settings |
+| --- | --- |
+| Plane | Width and depth of 1 m on the XZ plane |
+| Cube | Side length of 1 m |
+| Sphere | Radius of 0.5 m, 32 segments, 16 latitude intervals |
+| Cylinder | Radius of 0.5 m, height of 1 m, 32 segments |
+| Circle | Filled horizontal disk with radius of 0.5 m and 32 segments |
+| Cone | Radius of 0.5 m, height of 1 m, 32 segments |
+
+The lower-left panel previews valid changes as you type. Use **Tab** between fields, **Enter** to return to the viewport or **Esc** to restore the field's starting value. Dimensions accept 0.001–100000 m, segments 3–128 and sphere rings 2–64.
+
+Click empty viewport space or select another object to dismiss the panel and keep the shape. Reselecting it later lets you inspect its outline or delete it. The creation panel appears only for new geometry. Transform gizmos still apply only to imported models.
+
+**Ctrl+Z** undoes creation and its initial settings in one step. **Ctrl+Y** restores the adjusted shape. Saving during creation starts a separate undo step for further adjustments.
+
 ## Placing models
 
 Drag a thumbnail from **Models** into the viewport with the left mouse button. A crosshair indicates a valid drop. Release to place the model, or press **Esc** or release outside the viewport to cancel.
@@ -60,7 +81,7 @@ The gizmo sits at the exported origin and keeps a constant screen size. The Prop
 
 Use **Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**) for placements, deletions, individual Properties edits and gizmo moves. An entire drag is one step. Selection and camera movement stay outside the edit history.
 
-Saving keeps the history. Making a new edit after undo clears the redo steps. Creating or opening a level starts a fresh history. Only the resulting placements and transforms are stored in the level.
+Saving keeps the history. Making a new edit after undo clears the redo steps. Creating or opening a level starts a fresh history. The level stores the resulting placements, transforms and level geometry. Undo history stays in memory.
 
 ## Editing a model's transform
 
@@ -88,7 +109,9 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 4. Ordinary saves use version 3. Stretching a rotated model along a world axis can produce shear. Levels with shear use version 4, which appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+Levels with geometry use **version 5**. Their model records include the same shear terms as version 4. The geometry section stores each shape's type, anchor, dimensions and subdivisions. Opening the level rebuilds its surfaces without any GLB files for those shapes. Older editors cannot open version 5.
+
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 5. Levels without geometry use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3
@@ -257,6 +280,8 @@ cmake --build build-ninja
 | `src/common/Level.cpp` | Versioned source level format, filename validation and safe file replacement |
 | `src/editor/LevelDocument.cpp` | Level dialogs, project folder discovery and unsaved changes |
 | `src/editor/ContentBrowser.cpp` | Browser tabs, model picker and preview queue |
+| `src/common/Geometry.cpp` | Primitive validation and surface generation |
+| `src/editor/CreationPanel.cpp` | Initial shape settings in the lower-left corner of the viewport |
 | `src/common/Model.cpp` | GLB geometry, discovery and import |
 | `src/editor/ModelThumbnail.cpp` | Y-up software preview renderer |
 | `src/editor/AssetPaths.cpp` | Shared project asset directory lookup |

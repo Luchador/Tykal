@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Geometry.h"
 #include "math/Vector.h"
 #include <filesystem>
 #include <string>
@@ -26,13 +27,14 @@ struct ModelInstance
     }
 };
 
-// Source format v3, or v4 with shear. Positions are in metres. Camera angles are in radians.
+// Source format v3, v4 with shear, or v5 with level geometry. Positions are in metres. Camera angles are in radians.
 struct Level
 {
     math::Vec3 editorEye;
     double editorYaw = 0;
     double editorPitch = 0;
     std::vector<ModelInstance> models{};
+    std::vector<Primitive> geometry{};
 };
 
 std::wstring levelFilename(std::wstring name);

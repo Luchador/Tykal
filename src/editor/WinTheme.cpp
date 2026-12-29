@@ -92,6 +92,7 @@ void drawIcon(HDC dc, PanelIcon icon, int dpi, int y, COLORREF color)
 WinTheme::~WinTheme()
 {
     if (modelMenu) DestroyMenu(modelMenu);
+    if (viewportMenu) DestroyMenu(viewportMenu);
     if (menuFont) DeleteObject(menuFont);
     if (bar) DeleteObject(bar);
     if (popup) DeleteObject(popup);
@@ -161,6 +162,21 @@ void WinTheme::initialize(HWND frame)
     modelMenu = CreatePopupMenu();
     AppendMenuW(modelMenu, MF_STRING, IDM_MODEL_IMPORT, L"&Import Model...");
     registerMenu(modelMenu, false);
+
+    viewportMenu = CreatePopupMenu();
+    HMENU shapes = CreatePopupMenu();
+    AppendMenuW(viewportMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(shapes), L"&Create");
+    constexpr const wchar_t* items[] = {L"&Plane", L"C&ube", L"&Sphere", L"C&ylinder", L"C&ircle", L"C&one"};
+    int id = 1;
+    for (auto label : items) AppendMenuW(shapes, MF_STRING, id++, label);
+    registerMenu(viewportMenu, false);
+}
+
+int WinTheme::creationPopup(HWND frame, POINT point) const
+{
+    // The menu returns a one-based shape number, or zero on cancellation.
+    return TrackPopupMenuEx(viewportMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                            point.x, point.y, frame, nullptr) - 1;
 }
 
 bool WinTheme::modelPopup(HWND frame, POINT point) const
@@ -251,6 +267,7 @@ void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties)
     info.hbrBack = highContrast ? GetSysColorBrush(COLOR_MENU) : popup;
     SetMenuInfo(GetMenu(frame), &info);
     SetMenuInfo(modelMenu, &info);
+    SetMenuInfo(viewportMenu, &info);
     info.fMask = MIM_BACKGROUND;
     info.hbrBack = highContrast ? GetSysColorBrush(COLOR_MENUBAR) : bar;
     SetMenuInfo(GetMenu(frame), &info);

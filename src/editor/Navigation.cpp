@@ -53,6 +53,28 @@ void Navigation::cancel()
     }
 }
 
+void Navigation::trackLook()
+{
+    POINT cursor;
+    if (!GetCursorPos(&cursor)) return;
+    const POINT origin = centred ? center : savedCursor;
+    const int dx = cursor.x - origin.x;
+    const int dy = cursor.y - origin.y;
+    // Give a right-click the normal Windows drag tolerance. Once the mouse
+    // travels past it, keep recentering for unrestricted camera rotation.
+    if (!centred && std::abs(dx) < GetSystemMetrics(SM_CXDRAG) &&
+        std::abs(dy) < GetSystemMetrics(SM_CYDRAG)) return;
+    if (!dx && !dy) return;
+    menuClick = false;
+    if (!SetCursorPos(center.x, center.y)) {
+        endLook();
+        return;
+    }
+    centred = true;
+    camera.look(dx, dy);
+    dirty = true;
+}
+
 void Navigation::tick()
 {
     if (GetFocus() != window || GetForegroundWindow() != GetAncestor(window, GA_ROOT)) {
@@ -67,22 +89,12 @@ void Navigation::tick()
     if (looking && !down(VK_RBUTTON)) {
         endLook();
     }
-    if (looking) {
-        // Recenter each tick so looking around never stops at a screen edge.
-        POINT cursor;
-        if (GetCursorPos(&cursor) && (cursor.x != center.x || cursor.y != center.y)) {
-            if (SetCursorPos(center.x, center.y)) {
-                camera.look(cursor.x - center.x, cursor.y - center.y);
-                dirty = true;
-            } else {
-                endLook();
-            }
-        }
-    }
+    if (looking) trackLook();
     const int ahead = (looking && down('W')) - down('S');
     const int sideways = down('D') - down('A');
     const int vertical = (looking && down('E')) - down('Q');
     if ((ahead || sideways || vertical) && !down(VK_CONTROL) && !down(VK_MENU)) {
+        menuClick = false;
         camera.move(ahead, sideways, vertical, seconds, speed.metresPerSecond());
         dirty = true;
     } else if (!looking) {
@@ -112,22 +124,22 @@ LRESULT CALLBACK Navigation::process(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
             SetCapture(hwnd);
             nav.looking = GetCapture() == hwnd;
             if (nav.looking) {
+                nav.menuClick = true;
+                nav.centred = false;
                 SetCursor(nullptr);
-                if (!SetCursorPos(nav.center.x, nav.center.y)) {
-                    nav.endLook();
-                }
             }
         }
         return 0;
     }
     case WM_RBUTTONUP: {
-        // Include any final motion between the last timer tick and release.
-        POINT cursor;
-        if (nav.looking && GetCursorPos(&cursor)) {
-            nav.camera.look(cursor.x - nav.center.x, cursor.y - nav.center.y);
-            nav.dirty = true;
-        }
+        if (!nav.looking) return 0;
+        nav.trackLook();
+        const bool open = nav.looking && nav.menuClick;
         nav.endLook();
+        if (open) {
+            SendMessageW(GetParent(hwnd), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(hwnd),
+                         MAKELPARAM(nav.savedCursor.x, nav.savedCursor.y));
+        }
         return 0;
     }
     case WM_MOUSEMOVE:
@@ -145,8 +157,10 @@ LRESULT CALLBACK Navigation::process(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
     case WM_KEYDOWN:
     case WM_KEYUP:
         if (wp == 'W' || wp == 'A' || wp == 'S' || wp == 'D' || wp == 'Q' || wp == 'E') {
+            if (nav.looking) nav.menuClick = false;
             nav.startTimer();
         } else if (msg == WM_KEYDOWN && wp == VK_HOME) {
+            nav.menuClick = false;
             nav.camera = Camera{};
             nav.dirty = true;
         } else if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {

@@ -82,6 +82,35 @@ void test(const fs::path& root)
     writeLevel(path, placed, SaveMode::Replace);
     check(math::distance(readLevel(path).models[1].shear, placed.models[1].shear) == 0,
           "World stretch did not round-trip");
+    // A mixed level stores parametric shapes alongside existing model records.
+    const size_t triangles[] = {2, 12, 48, 32, 8, 16};
+    for (int i = 0; i < int(Shape::Count); ++i) {
+        Primitive p{static_cast<Shape>(i), {2, -1, 3}, 0.75, 2.25, 8, 4};
+        placed.geometry.push_back(p);
+        const auto surface = buildSurface(p);
+        check(surface.triangles.size() == triangles[i], "Wrong triangle count");
+        const bool flat = p.shape == Shape::Plane || p.shape == Shape::Circle;
+        auto inside = p.anchor;
+        inside.y += 0.25;
+        for (const auto& [a, b, c] : surface.triangles) {
+            const auto v = surface.positions.at(a);
+            const auto n = math::cross(surface.positions.at(b) - v, surface.positions.at(c) - v);
+            check(flat ? n.y > 0 : math::dot(n, v - inside) > 0, "Degenerate or reversed triangle");
+        }
+    }
+    writeLevel(path, placed, SaveMode::Replace);
+    const auto mixed = readLevel(path);
+    check(mixed.models.size() == 2 && mixed.models[1].shear.x == 0.5 && mixed.geometry.size() == 6,
+          "Lost models or geometry");
+    for (int i = 0; i < int(Shape::Count); ++i) {
+        const auto& p = mixed.geometry[i];
+        check(int(p.shape) == i && math::distance(p.anchor, {2, -1, 3}) == 0 && p.size == 0.75 &&
+              p.height == 2.25 && p.segments == 8 && p.rings == 4, "Primitive round-trip");
+    }
+    auto broken = mixed;
+    broken.geometry[0].size = 0;
+    expectError([&] { writeLevel(path, broken, SaveMode::Replace); });
+    check(readLevel(path).geometry.size() == 6, "Invalid geometry overwrote level");
     placed.models[0].scale.x = std::numeric_limits<double>::quiet_NaN();
     expectError([&] { writeLevel(path, placed, SaveMode::Replace); });
     placed.models[0].scale.x = 1;
@@ -93,6 +122,10 @@ void test(const fs::path& root)
     expectError([&] { writeLevel(path, invalid, SaveMode::Replace); });
     check(readLevel(path).editorYaw == second.editorYaw, "Invalid save changed original");
     expectError([&] { readLevel(folder / "missing.lvl"); });
+    for (const char* record : {"6 0 0 0 1 1 32 16", "2 0 0 0 1 1 2 4", "3 0 0 0 1 1 32 999", "0 1"}) {
+        std::ofstream(path) << "TYKAL_LEVEL 5\neditor_camera 0 0 0 0 0\nmodels 0\ngeometry 1\nprimitive " << record;
+        expectError([&] { readLevel(path); });
+    }
     for (const auto* body : {"model \"../escape.glb\" 1 2 3", "model \"a.txt\" 0 0 0",
                              "model \"a.glb\" 1 2", "invalid"}) {
         std::ofstream(path) << "TYKAL_LEVEL 2\neditor_camera 0 0 0 0 0\nmodels 1\n" << body;

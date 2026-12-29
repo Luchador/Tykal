@@ -11,6 +11,8 @@ class LevelDocument
 {
 public:
     const Scene& scene() const { return current; }
+    int createGeometry(const tykal::Primitive& p) { return current.createGeometry(p); }
+    bool refineGeometry(int index, const tykal::Primitive& p) { return current.refineGeometry(index, p); }
     int beginDrag(int index, bool duplicate) { return current.beginDrag(index, duplicate); }
     int endDrag(bool accept) { return current.endDrag(accept); }
     int undo() { return current.undo(); }

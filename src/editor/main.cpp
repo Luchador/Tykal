@@ -1,3 +1,4 @@
+#include "CreationPanel.h"
 #include "ContentBrowser.h"
 #include "SceneRenderer.h"
 #include "TransformPanel.h"
@@ -73,6 +74,7 @@ struct Editor
     Panel outliner;
     Panel properties;
     Toolbar toolbar{navigation.speed};
+    CreationPanel creation{document, navigation, style};
     TransformPanel transform{document, navigation, style, toolbar.settings};
     HFONT headingFont = nullptr;
     int dpi = 96;
@@ -118,6 +120,7 @@ struct Editor
         properties.place(right, top + bottom, layout.rightWidth, layout.height - bottom, header);
         transform.arrange(dpi, headingFont);
         MoveWindow(viewport, layout.viewportX(), top, layout.viewportWidth(), layout.height, TRUE);
+        creation.arrange(dpi, headingFont);
         InvalidateRect(frame, nullptr, FALSE);
     }
 
@@ -137,11 +140,12 @@ struct Editor
         if (!toolbar.create(frame)) return SDL_SetError("Cannot create the transform toolbar.");
         if (!content.create(browser.body, dpi)) return SDL_SetError("Cannot create the Content Browser.");
 
-        viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE,
+        viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
                                    0, 0, 1, 1, frame, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!viewport) {
             return SDL_SetError("Could not create the viewport (Windows error %lu).", GetLastError());
         }
+        if (!creation.create(frame, viewport)) return SDL_SetError("Cannot create the geometry controls.");
         arrange();
 
         // Win32 owns the child HWND. SDL only wraps it for rendering and input.
@@ -183,12 +187,19 @@ struct Editor
         return static_cast<int>(item.lParam);
     }
 
-    void selectModel(int index)
+    void bindSelection()
+    {
+        const int index = selectedIndex();
+        creation.selectionChanged(index);
+        transform.bind(index >= 0 && size_t(index) < document.scene().instances().size() ? index : -1);
+    }
+
+    void selectObject(int index)
     {
         const auto row = index >= 0 && size_t(index) < rows.size() ? rows[index] : nullptr;
         TreeView_SelectItem(outliner.body, row);
         if (row) TreeView_EnsureVisible(outliner.body, row);
-        transform.bind(selectedIndex());
+        bindSelection();
         navigation.dirty = true;
     }
 
@@ -222,7 +233,7 @@ struct Editor
         axisDrag.reset();
         const int selection = document.endDrag(accept);
         if (GetCapture() == frame) ReleaseCapture();
-        if (rows.size() != document.scene().instances().size()) refreshOutliner(selection);
+        if (rows.size() != document.scene().instances().size() + document.scene().geometry().size()) refreshOutliner(selection);
         hotAxis = -1;
         transform.refreshTransform();
         navigation.dirty = true;
@@ -232,6 +243,7 @@ struct Editor
     {
         if (msg.message == WM_MOUSEWHEEL && navigation.isLooking() &&
             (GET_KEYSTATE_WPARAM(msg.wParam) & MK_RBUTTON)) {
+            navigation.usedWheel();
             toolbar.wheel(GET_WHEEL_DELTA_WPARAM(msg.wParam));
             return true;
         }
@@ -273,10 +285,10 @@ struct Editor
         }
         if (msg.hwnd == viewport && msg.message == WM_LBUTTONDOWN) {
             transform.commit();
+            SetFocus(viewport); // Finish numeric previews before changing selection.
             const auto handles = gizmo();
             const int axis = handles.hit(mouse);
             if (axis >= 0) {
-                SetFocus(viewport);
                 navigation.cancel();
                 SetCapture(frame);
                 if (GetCapture() == frame) {
@@ -294,9 +306,9 @@ struct Editor
             }
             RECT area{};
             GetClientRect(viewport, &area);
-            selectModel(sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
+            selectObject(sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
                                            area.right, area.bottom));
-            return false; // Navigation still takes keyboard focus on click.
+            return false;
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE &&
             (msg.hwnd == viewport || msg.hwnd == outliner.body)) {
@@ -312,14 +324,10 @@ struct Editor
     {
         hotAxis = -1;
         const auto& scene = document.scene();
+        creation.close();
         TreeView_DeleteAllItems(outliner.body);
         rows.clear();
-        std::map<std::filesystem::path, int> counts;
-        for (const auto& model : scene.instances()) {
-            auto label = model.filename.stem().wstring();
-            const int count = ++counts[model.filename];
-            if (count > 1) label += L" (" + std::to_wstring(count) + L")";
-            if (!scene.mesh(model.filename)) label += L" [unavailable]";
+        const auto appendRow = [&](std::wstring& label) {
             TVINSERTSTRUCTW row{};
             row.hParent = TVI_ROOT;
             row.hInsertAfter = TVI_LAST;
@@ -327,8 +335,42 @@ struct Editor
             row.item.lParam = static_cast<LPARAM>(rows.size());
             row.item.pszText = label.data();
             rows.push_back(TreeView_InsertItem(outliner.body, &row));
+        };
+        std::map<std::filesystem::path, int> counts;
+        for (const auto& model : scene.instances()) {
+            auto label = model.filename.stem().wstring();
+            const int count = ++counts[model.filename];
+            if (count > 1) label += L" (" + std::to_wstring(count) + L")";
+            if (!scene.mesh(model.filename)) label += L" [unavailable]";
+            appendRow(label);
         }
-        selectModel(selection);
+        int numbers[int(tykal::Shape::Count)]{};
+        for (const auto& object : scene.geometry()) {
+            const int type = int(object.primitive.shape);
+            auto label = std::wstring(shapeNames[type]) + L" " + std::to_wstring(++numbers[type]);
+            appendRow(label);
+        }
+        selectObject(selection);
+    }
+
+    void createAt(POINT point)
+    {
+        POINT local = point;
+        RECT area{};
+        ScreenToClient(viewport, &local);
+        if (!GetClientRect(viewport, &area) || !PtInRect(&area, local)) return;
+        const int choice = style.creationPopup(frame, point);
+        if (choice < 0 || choice >= int(tykal::Shape::Count)) return;
+        tykal::Primitive p;
+        p.shape = static_cast<tykal::Shape>(choice);
+        if (p.shape >= tykal::Shape::Sphere) p.size = 0.5;
+        const auto projection = navigation.camera.projection(area.right, area.bottom);
+        p.anchor = toolbar.settings.placement(projection.dropPosition(local.x, local.y));
+        const int index = document.createGeometry(p);
+        if (index < 0) return;
+        refreshOutliner(index);
+        creation.open(index, p);
+        SetFocus(viewport);
     }
 
     void cancelDrop()
@@ -416,6 +458,12 @@ struct Editor
     LRESULT handle(UINT message, WPARAM wParam, LPARAM lParam)
     {
         switch (message) {
+        case WM_CONTEXTMENU:
+            if (reinterpret_cast<HWND>(wParam) == viewport && !axisDrag && dragging.empty()) {
+                createAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+                return 0;
+            }
+            break;
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
             info->ptMinTrackSize = {pixels(660, dpi), pixels(400, dpi)};
@@ -607,7 +655,7 @@ struct Editor
                 (header->code == TVN_SELCHANGEDW || header->code == TVN_SELCHANGEDA)) {
                 transform.commit();
                 hotAxis = -1;
-                transform.bind(selectedIndex());
+                bindSelection();
                 navigation.dirty = true;
                 return 0;
             }
@@ -664,9 +712,9 @@ struct Editor
                 navigation.cancel();
                 cancelDrop();
                 transform.commit();
+                SetFocus(viewport);
                 if (document.command(frame, LOWORD(wParam), navigation.camera)) refreshOutliner();
                 navigation.dirty = true;
-                SetFocus(viewport);
                 return 0;
             }
             if (LOWORD(wParam) == IDM_FILE_CLOSE) {
@@ -768,7 +816,8 @@ bool runEditor()
             editor.cancelDrop();
             continue;
         }
-        if (!editor.transform.handleKey(msg) && !editor.handleSelection(msg) && (!keys || !TranslateAcceleratorW(hwnd, keys, &msg))) {
+        if (!editor.creation.handleKey(msg) && !editor.transform.handleKey(msg) &&
+            !editor.handleSelection(msg) && (!keys || !TranslateAcceleratorW(hwnd, keys, &msg))) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

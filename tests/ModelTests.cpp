@@ -204,6 +204,29 @@ void test(const fs::path& root)
     check(scene.redo() == copy && scene.instances()[copy].position.x == 12 &&
           scene.mesh(target.filename()) == originalMesh, "Redo should restore the final copy and reuse its mesh");
 
+    scene.load(folder, {instances[0]});
+    tykal::Primitive cylinder{tykal::Shape::Cylinder};
+    check(scene.createGeometry(cylinder) == 1 && scene.changed(), "Create alongside GLB");
+    cylinder.segments = 6;
+    check(scene.refineGeometry(1, cylinder) && scene.geometry()[0].surface.triangles.size() == 24,
+          "Segment edit did not rebuild the surface");
+    check(scene.undo() == -1 && !scene.changed() && scene.geometry().empty() && !scene.canUndo(),
+          "Creation and initial edits must undo together");
+    check(scene.redo() == 1 && scene.geometry()[0].primitive.segments == 6, "Redo lost initial parameters");
+    scene.markSaved();
+    cylinder.height = 3;
+    check(scene.refineGeometry(1, cylinder) && scene.changed(), "Adjustment after saving");
+    check(scene.undo() == 1 && !scene.changed() && scene.geometry()[0].primitive.height == 1,
+          "Refinement overwrote the saved state");
+    check(scene.erase(0) && scene.geometry().size() == 1 && !scene.canRedo(), "Model deletion affected geometry");
+    check(scene.erase(0) && scene.geometry().empty(), "Geometry deletion after model count changed");
+    check(scene.undo() == 0 && scene.undo() == 0 && !scene.changed() && scene.geometry().size() == 1,
+          "Mixed scene undo");
+    scene.load(folder, {}, {cylinder});
+    check(scene.geometry()[0].surface.triangles.size() == 24 && !scene.canUndo(), "Load geometry only");
+    scene.load(folder, {});
+    check(scene.geometry().empty(), "Stale geometry after load");
+
     std::vector<double> depth(16);
     int pixels[16]{};
     std::vector<int> owners(16, -1);

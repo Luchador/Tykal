@@ -348,6 +348,7 @@ bool LevelDocument::save(HWND frame, const Camera& camera, bool create)
         if (!create) 
         {
             level.models = current.instances();
+            for (const auto& object : current.geometry()) level.geometry.push_back(object.primitive);
         }
 
         tykal::writeLevel(target, level, first ? tykal::SaveMode::Create : tykal::SaveMode::Replace);
@@ -455,9 +456,9 @@ bool LevelDocument::command(HWND frame, unsigned id, Camera& camera)
         auto level = tykal::readLevel(target);
 
         // Transfer the placement list into Scene without copying the vector.
-        // The camera fields remain available because only level.models moved.
+        // The camera fields remain available because only the two object lists moved.
         // Scene resolves the filenames relative to assets/models.
-        current.load(assetsDirectory() / "models", std::move(level.models));
+        current.load(assetsDirectory() / "models", std::move(level.models), std::move(level.geometry));
         camera = Camera(level.editorEye, level.editorYaw, level.editorPitch);
         commit(frame, target, camera);
 

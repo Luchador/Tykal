@@ -64,7 +64,7 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
     if (!SDL_GetRenderOutputSize(renderer, &width, &height) ||
         !SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, 255) || !SDL_RenderClear(renderer)) return false;
     if (width <= 0 || height <= 0) return true;
-    if (!scene.instances().empty()) {
+    if (!scene.instances().empty() || !scene.geometry().empty()) {
         if (texture && (texture->w != width || texture->h != height)) reset();
         if (!texture) {
             texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
@@ -85,23 +85,15 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             std::fill_n(pixels + size_t(y) * stride, width,
                         0xff000000u | (Uint32(bg.r) << 16) | (Uint32(bg.g) << 8) | bg.b);
         }
-        int index = -1;
-        for (const auto& instance : scene.instances()) {
-            ++index;
-            const auto* mesh = scene.mesh(instance.filename);
-            if (!mesh) continue;
-            const tykal::math::Transform transform(instance.position, instance.rotationDegrees, instance.scale, instance.shear);
-            world.resize(mesh->positions.size());
-            vertices.resize(world.size());
-            for (size_t i = 0; i < world.size(); ++i) {
-                world[i] = transform.point(mesh->positions[i]);
-                vertices[i] = view.toView(world[i]);
-            }
-            for (const auto& [a, b, c] : mesh->triangles) {
+        // Both paths share depth and picking, but only GLBs need instance transforms.
+        const auto drawSurface = [&](int index, const auto& positions, const auto& triangles) {
+            vertices.resize(positions.size());
+            for (size_t i = 0; i < positions.size(); ++i) vertices[i] = view.toView(positions[i]);
+            for (const auto& [a, b, c] : triangles) {
                 Vec3 poly[4];
                 const int count = clipNear(vertices[a], vertices[b], vertices[c], poly);
                 if (count < 3) continue;
-                const auto color = shade(world[a], world[b], world[c], view.eye);
+                const auto color = shade(positions[a], positions[b], positions[c], view.eye);
                 RasterPoint points[4];
                 for (int i = 0; i < count; ++i) points[i] = {view.screen(poly[i]), 1.0 / poly[i].z};
                 for (int i = 2; i < count; ++i) {
@@ -109,6 +101,21 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
                               owners.data(), index);
                 }
             }
+        };
+        int index = -1;
+        for (const auto& instance : scene.instances()) {
+            ++index;
+            const auto* mesh = scene.mesh(instance.filename);
+            if (!mesh) continue;
+            const tykal::math::Transform transform(instance.position, instance.rotationDegrees, instance.scale, instance.shear);
+            world.resize(mesh->positions.size());
+            for (size_t i = 0; i < world.size(); ++i) {
+                world[i] = transform.point(mesh->positions[i]);
+            }
+            drawSurface(index, world, mesh->triangles);
+        }
+        for (const auto& object : scene.geometry()) {
+            drawSurface(++index, object.surface.positions, object.surface.triangles);
         }
         if (selected >= 0) {
             constexpr auto amber = theme::outline;

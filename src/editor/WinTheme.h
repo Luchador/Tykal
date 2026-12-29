@@ -23,6 +23,7 @@ public:
     void initialize(HWND frame);
     void apply(HWND frame, HWND browser, HWND outliner, HWND properties);
     bool modelPopup(HWND frame, POINT point) const;
+    int creationPopup(HWND frame, POINT point) const;
     void paintTab(const DRAWITEMSTRUCT& item, bool active, int dpi) const;
     void paintHeading(const DRAWITEMSTRUCT& item, PanelIcon icon, HFONT font, int dpi) const;
     void paintDivider(HDC dc, const RECT& rect, bool handle, bool active = false) const;
@@ -43,6 +44,7 @@ private:
     // Win32 retains the item data and background brushes for the menu's lifetime.
     std::deque<Entry> entries;
     HMENU modelMenu = nullptr;
+    HMENU viewportMenu = nullptr;
     HFONT menuFont = nullptr;
     HBRUSH bar = nullptr;
     HBRUSH popup = nullptr;
