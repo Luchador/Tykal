@@ -16,6 +16,10 @@ BEGIN
         MENUITEM "&Undo\tCtrl+Z", IDM_EDIT_UNDO
         MENUITEM "&Redo\tCtrl+Y", IDM_EDIT_REDO
     END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "&Zoom to Selected\tZ", IDM_VIEW_ZOOM_SELECTED
+    END
 END
 
 IDR_SHORTCUTS ACCELERATORS

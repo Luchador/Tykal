@@ -1,4 +1,5 @@
 #include "Navigation.h"
+#include "Framing.h"
 
 #include <commctrl.h>
 #include <SDL3/SDL.h>
@@ -29,6 +30,18 @@ void Navigation::startTimer()
     }
 }
 
+void Navigation::zoomTo(const Camera& target)
+{
+    cancel();
+    if (camera.sameView(target)) return;
+    startTimer();
+    if (timer) zoom = Zoom{camera, target, SDL_GetTicksNS()};
+    else {
+        camera = target;
+        dirty = true;
+    }
+}
+
 void Navigation::endLook()
 {
     if (!looking) {
@@ -46,6 +59,7 @@ void Navigation::endLook()
 
 void Navigation::cancel()
 {
+    stopZoom();
     endLook();
     if (timer) {
         KillTimer(window, timer);
@@ -95,8 +109,13 @@ void Navigation::tick()
     const int vertical = (looking && down('E')) - down('Q');
     if ((ahead || sideways || vertical) && !down(VK_CONTROL) && !down(VK_MENU)) {
         menuClick = false;
+        stopZoom();
         camera.move(ahead, sideways, vertical, seconds, speed.metresPerSecond());
         dirty = true;
+    } else if (zoom) {
+        camera = zoomStep(zoom->start, zoom->target, double(now - zoom->started) / 1e9);
+        dirty = true;
+        if (camera.sameView(zoom->target)) cancel();
     } else if (!looking) {
         cancel();
     }
@@ -110,6 +129,7 @@ LRESULT CALLBACK Navigation::process(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
         SetFocus(hwnd);
         break;
     case WM_RBUTTONDOWN: {
+        nav.stopZoom();
         SetFocus(hwnd);
         RECT area;
         if (nav.looking || !GetClientRect(hwnd, &area) || !GetCursorPos(&nav.savedCursor)) {
@@ -161,6 +181,7 @@ LRESULT CALLBACK Navigation::process(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, 
             nav.startTimer();
         } else if (msg == WM_KEYDOWN && wp == VK_HOME) {
             nav.menuClick = false;
+            nav.stopZoom();
             nav.camera = Camera{};
             nav.dirty = true;
         } else if (msg == WM_KEYDOWN && wp == VK_ESCAPE) {

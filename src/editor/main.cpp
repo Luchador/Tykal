@@ -1,5 +1,6 @@
 #include "CreationPanel.h"
 #include "ContentBrowser.h"
+#include "Framing.h"
 #include "SceneRenderer.h"
 #include "TransformPanel.h"
 #include "Toolbar.h"
@@ -62,6 +63,8 @@ struct Editor
     Navigation navigation;
     SceneRenderer sceneRenderer;
     std::vector<HTREEITEM> rows;
+    ObjectSelection objects;
+    bool syncingTree = false;
     std::filesystem::path dragging;
     LevelDocument document;
     GizmoMode mode = GizmoMode::Translate;
@@ -174,33 +177,47 @@ struct Editor
     {
         navigation.dirty = false;
         return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)),
-                                  selectedIndex(), axisDrag ? axisDrag->axis : hotAxis, mode, toolbar.settings);
+                                  objects, axisDrag ? axisDrag->axis : hotAxis, mode, toolbar.settings);
     }
 
-    // The tree's current item is the single source of selection state.
-    int selectedIndex() const
+    // Gizmos, Properties and Delete still require one unambiguous target.
+    int selectedIndex() const { return objects.single(); }
+
+    void zoomToSelected()
     {
-        TVITEMW item{};
-        item.hItem = TreeView_GetSelection(outliner.body);
-        item.mask = TVIF_PARAM;
-        if (!item.hItem || !TreeView_GetItem(outliner.body, &item)) return -1;
-        return static_cast<int>(item.lParam);
+        if (objects.active() < 0 || axisDrag || !dragging.empty() || GetCapture()) return;
+        transform.commit();
+        SetFocus(viewport);
+        RECT area{};
+        if (!GetClientRect(viewport, &area)) return;
+        const auto target = frameSelection(document.scene(), objects.indices(), navigation.camera,
+                                           area.right, area.bottom);
+        if (target) navigation.zoomTo(*target);
     }
 
     void bindSelection()
     {
+        navigation.stopZoom();
+        navigation.dirty = true;
+        hotAxis = -1;
+        InvalidateRect(outliner.body, nullptr, FALSE);
         const int index = selectedIndex();
         creation.selectionChanged(index);
         transform.bind(index >= 0 && size_t(index) < document.scene().instances().size() ? index : -1);
     }
 
-    void selectObject(int index)
+    void selectObject(int index, bool toggle = false)
     {
-        const auto row = index >= 0 && size_t(index) < rows.size() ? rows[index] : nullptr;
+        if (index < 0 || size_t(index) >= rows.size()) index = -1;
+        objects.select(index, toggle);
+        const int activeIndex = objects.active();
+        const auto row = activeIndex >= 0 ? rows[activeIndex] : nullptr;
+        // The native tree has one caret. Extra rows are highlighted in NM_CUSTOMDRAW.
+        syncingTree = true;
         TreeView_SelectItem(outliner.body, row);
+        syncingTree = false;
         if (row) TreeView_EnsureVisible(outliner.body, row);
         bindSelection();
-        navigation.dirty = true;
     }
 
     Gizmo gizmo() const
@@ -252,6 +269,26 @@ struct Editor
             return true;
         }
         if (!dragging.empty() || GetCapture() != nullptr) return false;
+        if (msg.message == WM_KEYDOWN && msg.wParam == 'Z' &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            !(GetKeyState(VK_SHIFT) & 0x8000) && !IsChild(properties.body, msg.hwnd) &&
+            !creation.isEditing(msg.hwnd)) {
+            if (!(msg.lParam & (1L << 30))) SendMessageW(frame, WM_COMMAND, IDM_VIEW_ZOOM_SELECTED, 0);
+            return true;
+        }
+        if (msg.hwnd == outliner.body && msg.message == WM_LBUTTONDOWN &&
+            ((msg.wParam & MK_CONTROL) || objects.multiple())) {
+            TVHITTESTINFO hit{};
+            hit.pt = {GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam)};
+            TVITEMW item{};
+            item.hItem = TreeView_HitTest(outliner.body, &hit);
+            item.mask = TVIF_PARAM;
+            if (item.hItem && TreeView_GetItem(outliner.body, &item)) {
+                SetFocus(outliner.body);
+                selectObject(int(item.lParam), (msg.wParam & MK_CONTROL) != 0);
+                return true;
+            }
+        }
         if (msg.message == WM_KEYDOWN && (msg.wParam == VK_OEM_4 || msg.wParam == VK_OEM_6) &&
             !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
             !(GetKeyState(VK_SHIFT) & 0x8000)) {
@@ -288,7 +325,7 @@ struct Editor
             SetFocus(viewport); // Finish numeric previews before changing selection.
             const auto handles = gizmo();
             const int axis = handles.hit(mouse);
-            if (axis >= 0) {
+            if (axis >= 0 && !(msg.wParam & MK_CONTROL)) {
                 navigation.cancel();
                 SetCapture(frame);
                 if (GetCapture() == frame) {
@@ -307,7 +344,7 @@ struct Editor
             RECT area{};
             GetClientRect(viewport, &area);
             selectObject(sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
-                                           area.right, area.bottom));
+                                           area.right, area.bottom), (msg.wParam & MK_CONTROL) != 0);
             return false;
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE &&
@@ -325,6 +362,7 @@ struct Editor
         hotAxis = -1;
         const auto& scene = document.scene();
         creation.close();
+        objects.select(-1);
         TreeView_DeleteAllItems(outliner.body);
         rows.clear();
         const auto appendRow = [&](std::wstring& label) {
@@ -651,12 +689,24 @@ struct Editor
                 }
                 return CDRF_DODEFAULT;
             }
+            if (header->hwndFrom == outliner.body && header->code == NM_CUSTOMDRAW && objects.multiple()) {
+                auto* tree = reinterpret_cast<NMTVCUSTOMDRAW*>(lParam);
+                if (tree->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+                if (tree->nmcd.dwDrawStage == CDDS_ITEMPREPAINT && objects.contains(int(tree->nmcd.lItemlParam))) {
+                    tree->clrTextBk = GetSysColor(COLOR_HIGHLIGHT);
+                    tree->clrText = GetSysColor(COLOR_HIGHLIGHTTEXT);
+                }
+                return CDRF_DODEFAULT;
+            }
             if (header->hwndFrom == outliner.body &&
                 (header->code == TVN_SELCHANGEDW || header->code == TVN_SELCHANGEDA)) {
+                if (syncingTree) return 0;
                 transform.commit();
-                hotAxis = -1;
+                TVITEMW item{};
+                item.hItem = TreeView_GetSelection(outliner.body);
+                item.mask = TVIF_PARAM;
+                objects.select(item.hItem && TreeView_GetItem(outliner.body, &item) ? int(item.lParam) : -1);
                 bindSelection();
-                navigation.dirty = true;
                 return 0;
             }
             if (header->hwndFrom == browser.body && header->code == LVN_BEGINDRAG) {
@@ -676,6 +726,9 @@ struct Editor
         }
         case WM_INITMENUPOPUP: {
             const auto popup = reinterpret_cast<HMENU>(wParam);
+            if (popup == GetSubMenu(GetMenu(frame), 2)) {
+                EnableMenuItem(popup, IDM_VIEW_ZOOM_SELECTED, objects.active() >= 0 ? MF_ENABLED : MF_GRAYED);
+            }
             if (popup == GetSubMenu(GetMenu(frame), 1)) {
                 transform.commit();
                 EnableMenuItem(popup, IDM_EDIT_UNDO, document.scene().canUndo() ? MF_ENABLED : MF_GRAYED);
@@ -684,6 +737,10 @@ struct Editor
             break;
         }
         case WM_COMMAND:
+            if (LOWORD(wParam) == IDM_VIEW_ZOOM_SELECTED) {
+                zoomToSelected();
+                return 0;
+            }
             if (HIWORD(wParam) == BN_CLICKED && toolbar.click(LOWORD(wParam))) {
                 hotAxis = -1;
                 navigation.dirty = true;

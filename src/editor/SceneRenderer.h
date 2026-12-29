@@ -2,6 +2,7 @@
 
 #include "Gizmo.h"
 #include "Scene.h"
+#include "Selection.h"
 #include <SDL3/SDL.h>
 
 namespace editor
@@ -9,7 +10,7 @@ namespace editor
 class SceneRenderer
 {
 public:
-    bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
+    bool draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, const ObjectSelection& selection,
               int highlight = -1, GizmoMode mode = GizmoMode::Translate,
               TransformSettings settings = {});
     int pick(int x, int y, int clientWidth, int clientHeight) const;

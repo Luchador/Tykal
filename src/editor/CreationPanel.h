@@ -22,6 +22,7 @@ public:
     void close();
     void selectionChanged(int index) { if (index != selected) close(); }
     bool handleKey(const MSG& msg);
+    bool isEditing(HWND hwnd) const { return panel && IsChild(panel, hwnd); }
 
 private:
     enum class Property { Size, Height, Segments, Rings };

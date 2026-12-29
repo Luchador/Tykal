@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Camera.h"
+#include <optional>
 #include <windows.h>
 
 namespace editor
@@ -17,8 +18,16 @@ public:
     bool attach(HWND viewport);
     void detach();
     void cancel();
+    void zoomTo(const Camera& target);
+    void stopZoom() { zoom.reset(); }
 
 private:
+    struct Zoom
+    {
+        Camera start, target;
+        unsigned long long started;
+    };
+    std::optional<Zoom> zoom;
     HWND window = nullptr;
     bool looking = false;
     bool menuClick = false;

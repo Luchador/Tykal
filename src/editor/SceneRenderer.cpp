@@ -55,7 +55,7 @@ void SceneRenderer::reset()
     owners.clear();
 }
 
-bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, int selected,
+bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, const ObjectSelection& selection,
                          int highlight, GizmoMode mode, TransformSettings settings)
 {
     owners.clear();
@@ -117,15 +117,16 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         for (const auto& object : scene.geometry()) {
             drawSurface(++index, object.surface.positions, object.surface.triangles);
         }
-        if (selected >= 0) {
+        if (selection.active() >= 0) {
             constexpr auto amber = theme::outline;
             constexpr Uint32 color = 0xff000000u | (Uint32(amber.r) << 16) | (Uint32(amber.g) << 8) | amber.b;
-            outlineSelection(owners, width, height, selected, std::max(1, int(axisWidth)), pixels, stride, color);
+            outlineSelection(owners, width, height, selection, std::max(1, int(axisWidth)), pixels, stride, color);
         }
         SDL_UnlockTexture(texture);
         if (!SDL_RenderTexture(renderer, texture, nullptr, nullptr)) return false;
     }
     if (!drawAxes(renderer, camera, axisWidth)) return false;
+    const int selected = selection.single();
     if (selected >= 0 && size_t(selected) < scene.instances().size()) {
         const auto& model = scene.instances()[selected];
         const Gizmo gizmo(camera.projection(width, height), model.position, axisWidth / 3.0,

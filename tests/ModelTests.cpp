@@ -1,3 +1,4 @@
+#include "editor/Framing.h"
 #include "editor/Selection.h"
 #include "editor/Scene.h"
 #include "editor/Rasterizer.h"
@@ -83,6 +84,52 @@ void test(const fs::path& root)
     scene.load(folder, instances);
     check(scene.instances().size() == 3 && scene.mesh(target.filename()) && !scene.mesh("missing.glb"),
           "Unresolved instance lost");
+    {
+        using namespace editor;
+        Camera start;
+        check(!frameSelection(scene, {}, start, 640, 480) &&
+              !frameSelection(scene, {2}, start, 640, 480) &&
+              !frameSelection(scene, {0}, start, 0, 480), "Empty or unavailable target");
+        Scene mixed;
+        auto instance = instances[0];
+        instance.position = {21, 17, 32};
+        instance.rotationDegrees = {12, 53, 90};
+        instance.shear = {0.5, -0.125, 0.75};
+        instance.scale = {-4, 3, 1.5};
+        mixed.load(folder, {instance}, {{tykal::Shape::Sphere, {14, 8, 18}, 2}});
+        const tykal::math::Transform transform(instance.position, instance.rotationDegrees,
+                                                instance.scale, instance.shear);
+        for (int width : {240, 1280}) {
+            for (const auto& group : {std::vector<int>{0}, std::vector<int>{1}, std::vector<int>{0, 1}}) {
+                const auto goal = frameSelection(mixed, group, start, width, 600);
+                check(goal && goal->yawRadians() == start.yawRadians() &&
+                      goal->pitchRadians() == start.pitchRadians(), "Framing changed direction");
+                const auto view = goal->projection(width, 600);
+                double extent = 0;
+                const auto verify = [&](Vec3 point) {
+                    const auto v = view.toView(point);
+                    check(v.z >= Projection::nearPlane, "Target behind near plane");
+                    const auto screen = view.screen(v);
+                    extent = std::max({extent, std::abs(screen.x / view.centerX - 1),
+                                      std::abs(screen.y / view.centerY - 1)});
+                };
+                if (group.front() == 0) {
+                    for (auto v : mixed.mesh(instance.filename)->positions) verify(transform.point(v));
+                }
+                if (group.back() == 1) {
+                    for (auto v : mixed.geometry()[0].surface.positions) verify(v);
+                }
+                check(std::abs(extent - 0.8) < 1e-8, "Incorrect framing margin");
+                const auto midpoint = zoomStep(start, *goal, 0.175);
+                check(zoomStep(start, *goal, 0).sameView(start) && zoomStep(start, *goal, 0.4).sameView(*goal) &&
+                      tykal::math::distance(midpoint.position(), (start.position() + goal->position()) * 0.5) < 1e-9,
+                      "Zoom interpolation");
+            }
+        }
+        mixed.load(folder, {}, {{tykal::Shape::Plane}});
+        const auto floorView = frameSelection(mixed, {0}, Camera({0, 2, 3}, 0, 0), 800, 600);
+        check(floorView && floorView->pitchRadians() < 0 && !mixed.changed(), "Edge-on floor");
+    }
     check(!scene.erase(-1) && !scene.erase(3), "Invalid selection deleted an instance");
     check(scene.erase(0) && scene.instances().size() == 2 && scene.instances()[0].position.x == 1 &&
           scene.mesh(target.filename()), "Deleting one placement affected its sibling");
@@ -242,11 +289,19 @@ void test(const fs::path& root)
     }
     mask[7] = 1;
     std::uint32_t output[30]{};
-    editor::outlineSelection(mask, 5, 5, 0, 1, output, 6, 42);
+    editor::ObjectSelection selection;
+    selection.select(0);
+    editor::outlineSelection(mask, 5, 5, selection, 1, output, 6, 42);
     check(output[8] == 0 && output[14] == 42 && output[0] == 0, "Outline crossed an occluder");
+    selection.select(1, true);
+    check(selection.multiple() && selection.single() == -1 && selection.active() == 1, "Group selection");
+    editor::outlineSelection(mask, 5, 5, selection, 1, output, 6, 42);
+    check(output[8] == 42 && output[14] == 42, "Missing group outline");
+    selection.select(1, true);
+    check(selection.single() == 0 && !selection.contains(1), "Toggle selection");
     mask[7] = 0;
     output[14] = 0;
-    editor::outlineSelection(mask, 5, 5, 0, 1, output, 6, 42);
+    editor::outlineSelection(mask, 5, 5, selection, 1, output, 6, 42);
     check(output[14] == 0 && output[8] == 42, "Outline filled the model interior");
     const auto model = tykal::readModel(target);
     check(model.triangles.size() == 1 && model.positions.size() == 3, "Triangle geometry");

@@ -52,6 +52,14 @@ Left-click a visible model in the viewport or click its **Scene Outliner** row. 
 
 With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
 
+## Zoom to Selected
+
+Select a model or level shape, then press **Z** or choose **View → Zoom to Selected**. The camera eases into place over 0.35 seconds, keeping a margin around the selection. It preserves your viewing direction unless a horizontal surface would be nearly edge-on. Right-drag, use the movement keys or press **Esc** to interrupt the move.
+
+**Ctrl+click** objects in the viewport or rows in the Scene Outliner to add or remove them from a group. Press **Z** to frame the group together. A plain click returns to single selection. Group selection is for framing. Select one object to delete it or edit its model transform.
+
+The editor skips unavailable models and leaves the camera in place if there is nothing to frame. Camera changes are saved with the level. **Ctrl+Z** remains Undo.
+
 ## Transform toolbar
 
 The toolbar spans the editor below the menu. Its settings apply to the current editor session. Changing them leaves existing placements untouched.
@@ -135,6 +143,7 @@ Click the viewport to return keyboard focus after using a side panel.
 
 | Input | Action |
 | --- | --- |
+| Z | Smoothly frame the selection. |
 | Hold right mouse button and move the mouse | Look around. Release to restore the pointer. |
 | Hold right mouse button and scroll in the viewport | Scroll up to speed up the camera or down to slow it down. |
 | W / S | Fly forward / backward in the direction of view |
