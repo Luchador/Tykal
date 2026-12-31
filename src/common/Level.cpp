@@ -86,7 +86,7 @@ Level readLevel(const fs::path& file)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version < 1 || version > 5) throw std::runtime_error("Unsupported level format version.");
+    if (version < 1 || version > 6) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
@@ -126,13 +126,21 @@ Level readLevel(const fs::path& file)
         }
         for (size_t i = 0; i < count; ++i) {
             Primitive p;
+            auto& t = p.transform;
             int shape;
-            if (!(input >> std::setw(32) >> tag >> shape >> p.anchor.x >> p.anchor.y >> p.anchor.z
+            if (!(input >> std::setw(32) >> tag >> shape >> t.position.x >> t.position.y >> t.position.z
                         >> p.size >> p.height >> p.segments >> p.rings) ||
                 tag != "primitive" || shape < 0 || shape >= int(Shape::Count)) {
                 throw std::runtime_error("Invalid geometry record.");
             }
             p.shape = static_cast<Shape>(shape);
+            if (version == 5) {
+                // Legacy files stored the base of an upright, unscaled shape.
+                t.position = t.position + p.centreOffset();
+            } else if (!(input >> t.rotationDegrees.x >> t.rotationDegrees.y >> t.rotationDegrees.z
+                               >> t.scale.x >> t.scale.y >> t.scale.z >> t.shear.x >> t.shear.y >> t.shear.z)) {
+                throw std::runtime_error("Missing or invalid geometry transform.");
+            }
             result.geometry.push_back(p);
         }
     }
@@ -160,7 +168,7 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
             return m.shear.x != 0 || m.shear.y != 0 || m.shear.z != 0;
         });
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL " << (!level.geometry.empty() ? 5 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL " << (!level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
         out << "models " << level.models.size() << '\n';
         for (const auto& model : level.models) {
@@ -177,9 +185,12 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
         if (!level.geometry.empty()) {
             out << "geometry " << level.geometry.size() << '\n';
             for (const auto& p : level.geometry) {
-                out << "primitive " << int(p.shape) << ' ' << p.anchor.x << ' ' << p.anchor.y << ' '
-                    << p.anchor.z << ' ' << p.size << ' ' << p.height << ' ' << p.segments << ' '
-                    << p.rings << '\n';
+                const auto& t = p.transform;
+                out << "primitive " << int(p.shape) << ' ' << t.position.x << ' ' << t.position.y << ' '
+                    << t.position.z << ' ' << p.size << ' ' << p.height << ' ' << p.segments << ' '
+                    << p.rings << ' ' << t.rotationDegrees.x << ' ' << t.rotationDegrees.y << ' '
+                    << t.rotationDegrees.z << ' ' << t.scale.x << ' ' << t.scale.y << ' ' << t.scale.z
+                    << ' ' << t.shear.x << ' ' << t.shear.y << ' ' << t.shear.z << '\n';
             }
         }
         out.close();

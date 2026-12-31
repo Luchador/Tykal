@@ -34,7 +34,7 @@ The click places the centre of the footprint on the Y = 0 plane, using the same 
 
 The lower-left panel previews valid changes as you type. Use **Tab** between fields, **Enter** to return to the viewport or **Esc** to restore the field's starting value. Dimensions accept 0.001–100000 m, segments 3–128 and sphere rings 2–64.
 
-Click empty viewport space or select another object to dismiss the panel and keep the shape. Reselecting it later lets you inspect its outline or delete it. The creation panel appears only for new geometry. Transform gizmos still apply only to imported models.
+Click empty viewport space or select another object to dismiss the panel and keep the shape. Using a gizmo or editing a transform in Properties also finishes creation. You can reselect the shape at any time to transform it.
 
 **Ctrl+Z** undoes creation and its initial settings in one step. **Ctrl+Y** restores the adjusted shape. Saving during creation starts a separate undo step for further adjustments.
 
@@ -56,7 +56,7 @@ With the viewport or Scene Outliner focused, press **Delete** to remove the sele
 
 Select a model or level shape, then press **Z** or choose **View → Zoom to Selected**. The camera eases into place over 0.35 seconds, keeping a margin around the selection. It preserves your viewing direction unless a horizontal surface would be nearly edge-on. Right-drag, use the movement keys or press **Esc** to interrupt the move.
 
-**Ctrl+click** objects in the viewport or rows in the Scene Outliner to add or remove them from a group. Press **Z** to frame the group together. A plain click returns to single selection. Group selection is for framing. Select one object to delete it or edit its model transform.
+**Shift+left-click** objects in the viewport or rows in the Scene Outliner to add or remove them from a group. Press **Z** to frame the group together. A plain click returns to single selection. Use the gizmo to transform the group. Select one object to use numeric Properties or Delete.
 
 The editor skips unavailable models and leaves the camera in place if there is nothing to frame. Camera changes are saved with the level. **Ctrl+Z** remains Undo.
 
@@ -65,25 +65,27 @@ The editor skips unavailable models and leaves the camera in place if there is n
 The toolbar spans the editor below the menu. Its settings apply to the current editor session. Changing them leaves existing placements untouched.
 
 - **Snap** starts off with **1 m** selected. Click the grid icon to toggle snapping. Press **[** for a smaller step or **]** for a larger step. The choices are 0.01, 0.1, 1, 10 and 100 metres. The current step remains visible when snapping is off.
-- **World / Local** starts in World. Click the globe or cube to switch between fixed world axes and the selected model's rotated axes. The choice affects translation, rotation and scale.
+- **World / Local** starts in World. Click the globe or cube to switch between fixed world axes and the last selected object's rotated axes. The choice affects translation, rotation and scale.
 - With snapping on, dropping a model rounds its position to the world grid. Numeric Position fields round the edited world coordinate. World translation snaps the active coordinate. Local translation snaps distance from the start of the drag along the rotated axis. Rotation and scale remain continuous.
 
 The editor looks for `btn_snap_to_grid_off`, `btn_snap_to_grid_on`, `btn_transform_global` and `btn_transform_local` in `assets/textures/editor` at startup. It tries PNG, WebP and BMP in that order. Embedded icons provide a fallback if the files or Windows image codecs are unavailable.
 
 ## Transform gizmos
 
-Select a model and release the right mouse button. With the viewport or Scene Outliner focused, press a tool key and drag a handle with the left mouse button.
+Select one or more models or level shapes and release the right mouse button. With the viewport or Scene Outliner focused, press a tool key and drag a handle with the left mouse button.
 
 | Key | Tool | How to use it |
 | --- | --- | --- |
 | W | Translate | Drag an arrow along the selected axis. This is the starting tool. |
-| Shift + drag a translation arrow | Duplicate | Hold Shift as you start dragging to move a copy. The original stays in place. Escape or finishing at the starting position discards the copy. Undo and Redo treat the entire operation as one edit. |
+| Shift + drag a translation arrow | Duplicate | Hold Shift as you start dragging to move a copy of the selection. The originals stay in place. Escape or finishing at the starting position discards the copy. Undo and Redo treat the entire operation as one edit. |
 | E | Rotate | Drag around a ring to rotate around its axis. |
 | R | Scale | Drag a square handle away from the pivot to enlarge along the selected axis or toward it to shrink. Drag the center square up or right to enlarge all axes together, down or left to shrink. |
 
-Red controls X, green controls Y and blue controls Z. The active handle turns amber. Properties update as you drag. Release to commit one undo step or press **Esc** to cancel.
+Red controls X, green controls Y and blue controls Z. The active handle turns amber. For a single object, Properties update as you drag. Release to commit one undo step or press **Esc** to cancel.
 
-The gizmo sits at the exported origin and keeps a constant screen size. The Properties panel always displays world position, XYZ Euler angles and local scale. A ring drag can update multiple Euler angles. Use Properties to restore a zero scale or change its sign. If an axis points directly at the camera or the pivot is offscreen, move the camera for a better view.
+The pivot is the exported origin for a model and the centre for a level shape. With multiple objects selected, the pivot is the average of their individual pivots. Rotation and scale change both the objects and their offsets from that point. Snapping rounds the group translation once, keeping the spacing intact. Local mode uses the last selected object's orientation for the entire group.
+
+The gizmo keeps a constant screen size. For a single selection, the Properties panel displays world position, XYZ Euler angles and local scale. A ring drag can update multiple Euler angles. Use Properties to restore a zero scale or change its sign. If an axis points directly at the camera or the pivot is offscreen, move the camera for a better view.
 
 ## Undo and redo
 
@@ -91,19 +93,19 @@ Use **Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**) for placem
 
 Saving keeps the history. Making a new edit after undo clears the redo steps. Creating or opening a level starts a fresh history. The level stores the resulting placements, transforms and level geometry. Undo history stays in memory.
 
-## Editing a model's transform
+## Editing an object's transform
 
-Select a placement to show nine numeric fields in **Properties**. Each placement keeps its own transform.
+Select one model or level shape to show nine numeric fields in **Properties**. Each placement keeps its own transform.
 
 | Group | X, Y and Z values |
 | --- | --- |
-| Position | World coordinates of the exported origin in metres. Y points up. |
+| Position | World coordinates of the pivot in metres. Y points up. |
 | Rotation | Degrees around the X, Y and Z axes. Change Y to turn a model on the ground. |
 | Scale | Local multipliers. Use 1 for the original size, 0.5 for half size and 2 for double size. |
 
 Press **Enter** or leave a field to apply its value. **Tab** and **Shift+Tab** move between fields. **Esc** restores the active field's previous value. **Ctrl+S** applies the active field and saves the level. Invalid numbers revert to the previous value.
 
-The renderer scales in local space, applies any shear, rotates around fixed X, Y and Z axes in that order, then translates the model. The pivot is the GLB's exported origin. Setting a scale to zero can flatten or hide the model. You can still select it in the Scene Outliner.
+The renderer scales in local space, applies any shear, rotates around fixed X, Y and Z axes in that order, then translates the model. Setting a scale to zero can flatten or hide the model. You can still select it in the Scene Outliner.
 
 ## Working with levels
 
@@ -117,9 +119,9 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-Levels with geometry use **version 5**. Their model records include the same shear terms as version 4. The geometry section stores each shape's type, anchor, dimensions and subdivisions. Opening the level rebuilds its surfaces without any GLB files for those shapes. Older editors cannot open version 5.
+Levels with geometry now use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 5. Levels without geometry use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 6. Levels without geometry use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3

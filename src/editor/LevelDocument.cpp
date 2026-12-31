@@ -389,7 +389,7 @@ bool LevelDocument::confirmChanges(HWND frame, const Camera& camera)
 
 // The Properties panel and the gizmos both use this path. Scene groups
 // the updates between beginDrag() and endDrag() into one undoable edit.
-bool LevelDocument::setTransform(int index, const tykal::ModelInstance& values)
+bool LevelDocument::setTransform(int index, const tykal::ObjectTransform& values)
 {
     return current.setTransform(index, values);
 }

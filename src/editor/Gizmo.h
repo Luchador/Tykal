@@ -161,12 +161,55 @@ struct GizmoDrag
 {
     Gizmo gizmo;
     Gizmo::Vec2 start;
-    tykal::ModelInstance initial;
-    int index, axis;
+    tykal::ObjectTransform initial;
+    int axis;
+    double factor = 1;
     double accumulated = 0;
     tykal::math::Vec3 previous = initial.rotationDegrees;
 
-    tykal::ModelInstance update(Gizmo::Vec2 mouse)
+    // Apply the same world-space delta to every member, always starting from
+    // its mouse-down pose. The active object's rotation defines group-local axes.
+    tykal::ObjectTransform member(const tykal::ObjectTransform& original, Vec3 previousAngles,
+                                  const tykal::ObjectTransform& updatedPivot) const
+    {
+        using namespace tykal::math;
+        auto result = original;
+        if (gizmo.mode == GizmoMode::Translate) {
+            result.position = original.position + (updatedPivot.position - initial.position);
+            return result;
+        }
+        const Vec3 offset = original.position - initial.position;
+        if (axis == 3) {
+            if (factor != 1) {
+                result.position = initial.position + offset * factor;
+                result.scale = original.scale * factor;
+            }
+            return result;
+        }
+        constexpr Vec3 axes[] = {axisX, axisY, axisZ};
+        Vec3 direction = axes[axis];
+        if (gizmo.settings.local) {
+            direction = Transform({}, initial.rotationDegrees, {1, 1, 1}).direction(direction);
+        }
+        if (gizmo.mode == GizmoMode::Scale) {
+            result.position = original.position + direction * ((factor - 1) * dot(direction, offset));
+            stretchAlong(result, direction, factor);
+        } else if (accumulated != 0) {
+            const double c = std::cos(accumulated), s = std::sin(accumulated);
+            const auto rotate = [&](Vec3 v) {
+                return v * c + cross(direction, v) * s + direction * (dot(direction, v) * (1 - c));
+            };
+            result.position = initial.position + rotate(offset);
+            Transform basis({}, original.rotationDegrees, {1, 1, 1});
+            basis.x = rotate(basis.x);
+            basis.y = rotate(basis.y);
+            basis.z = rotate(basis.z);
+            result.rotationDegrees = eulerNear(basis, previousAngles);
+        }
+        return result;
+    }
+
+    tykal::ObjectTransform update(Gizmo::Vec2 mouse)
     {
         using namespace tykal::math;
         auto model = initial;
@@ -197,7 +240,7 @@ struct GizmoDrag
             previous = model.rotationDegrees;
         } else {
             const double distance = axis == 3 ? delta.x - delta.y : dot(delta, gizmo.handles[axis].direction);
-            const double factor = std::exp2(std::clamp(distance / (100 * gizmo.scale), -20.0, 20.0));
+            factor = std::exp2(std::clamp(distance / (100 * gizmo.scale), -20.0, 20.0));
             if (axis == 3) model.scale = initial.scale * factor;
             else if (gizmo.settings.local) model.scale.*component[axis] *= factor;
             else stretchWorld(model, axis, factor);

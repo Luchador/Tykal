@@ -9,8 +9,8 @@ namespace editor
 {
 namespace
 {
-using Model = tykal::ModelInstance;
-constexpr Vec3 Model::*groups[] = {&Model::position, &Model::rotationDegrees, &Model::scale};
+using Pose = tykal::ObjectTransform;
+constexpr Vec3 Pose::*groups[] = {&Pose::position, &Pose::rotationDegrees, &Pose::scale};
 constexpr double Vec3::*axes[] = {&Vec3::x, &Vec3::y, &Vec3::z};
 constexpr int groupHeight = 62;
 constexpr int contentHeight = groupHeight * 3 + 6;
@@ -38,9 +38,9 @@ bool TransformPanel::create(HWND body)
 
 void TransformPanel::format(int field)
 {
-    const auto& models = document.scene().instances();
-    if (selected < 0 || size_t(selected) >= models.size()) return;
-    const auto value = (models[selected].*groups[field / 3]).*axes[field % 3];
+    const auto* pose = document.scene().pose(selected);
+    if (!pose) return;
+    const auto value = (pose->*groups[field / 3]).*axes[field % 3];
     char buffer[64];
     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
     const std::wstring text(buffer, result.ptr);
@@ -60,9 +60,8 @@ void TransformPanel::bind(int index)
 
 void TransformPanel::apply(int field)
 {
-    const auto& models = document.scene().instances();
-    if (selected < 0 || size_t(selected) >= models.size() ||
-        !SendMessageW(fields[field], EM_GETMODIFY, 0, 0)) return;
+    const auto* pose = document.scene().pose(selected);
+    if (!pose || !SendMessageW(fields[field], EM_GETMODIFY, 0, 0)) return;
     wchar_t text[65]{};
     GetWindowTextW(fields[field], text, 65);
     std::wistringstream input(text);
@@ -71,7 +70,7 @@ void TransformPanel::apply(int field)
     wchar_t extra;
     if ((input >> value) && !(input >> extra) && std::isfinite(value)) {
         if (field < 3) value = grid.quantize(value);
-        auto edited = models[selected];
+        auto edited = *pose;
         (edited.*groups[field / 3]).*axes[field % 3] = value;
         if (document.setTransform(selected, edited)) navigation.dirty = true;
     } else {

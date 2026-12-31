@@ -8,19 +8,19 @@ namespace tykal
 bool Primitive::valid() const
 {
     return shape >= Shape::Plane && shape < Shape::Count &&
-           std::isfinite(anchor.x) && std::isfinite(anchor.y) && std::isfinite(anchor.z) &&
+           transform.validTransform() &&
            size >= 0.001 && size <= 100000 && height >= 0.001 && height <= 100000 &&
            segments >= 3 && segments <= 128 && rings >= 2 && rings <= 64;
 }
 
-Surface buildSurface(const Primitive& p)
+Surface buildLocalSurface(const Primitive& p)
 {
     if (!p.valid()) throw std::invalid_argument("Invalid primitive dimensions or subdivision count.");
     Surface result;
     auto& points = result.positions;
     auto& faces = result.triangles;
     const auto vertex = [&](double x, double y, double z) {
-        points.push_back(p.anchor + math::Vec3{x, y, z});
+        points.push_back(math::Vec3{x, y, z} - p.centreOffset());
         return int(points.size()) - 1;
     };
     const auto quad = [&](int a, int b, int c, int d) {

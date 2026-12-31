@@ -1,3 +1,4 @@
+#include "editor/Gizmo.h"
 #include "editor/Framing.h"
 #include "editor/Selection.h"
 #include "editor/Scene.h"
@@ -117,7 +118,7 @@ void test(const fs::path& root)
                     for (auto v : mixed.mesh(instance.filename)->positions) verify(transform.point(v));
                 }
                 if (group.back() == 1) {
-                    for (auto v : mixed.geometry()[0].surface.positions) verify(v);
+                    for (auto v : mixed.geometry()[0].surface.positions) verify(v + mixed.pose(1)->position);
                 }
                 check(std::abs(extent - 0.8) < 1e-8, "Incorrect framing margin");
                 const auto midpoint = zoomStep(start, *goal, 0.175);
@@ -273,6 +274,73 @@ void test(const fs::path& root)
     check(scene.geometry()[0].surface.triangles.size() == 24 && !scene.canUndo(), "Load geometry only");
     scene.load(folder, {});
     check(scene.geometry().empty(), "Stale geometry after load");
+
+    {
+        using namespace editor;
+        using namespace tykal::math;
+        Scene group;
+        group.load(folder, {{target.filename(), {-1, 0, 0}}}, {{tykal::Shape::Cube, {1, -0.5, 0}}});
+        const std::vector<int> ids{1, 0};
+        const auto pivot = *group.pivot(ids);
+        check(length(pivot.position) == 0, "Mixed selection centre");
+        const auto view = Camera{}.projection(800, 600);
+        const Gizmo turn(view, pivot.position, 1, GizmoMode::Rotate);
+        GizmoDrag rotate{turn, turn.center + turn.rings[1].point(0), pivot, 1};
+        group.beginDrag(ids, false);
+        group.updateDrag(rotate, turn.center + turn.rings[1].point(12));
+        group.updateDrag(rotate, turn.center + turn.rings[1].point(24));
+        group.endDrag(true);
+        check(distance(group.pose(0)->position, {0, 0, 1}) < 1e-9 &&
+              distance(group.pose(1)->position, {0, 0, -1}) < 1e-9, "Group orbit");
+        for (int i : ids) {
+            const Transform basis({}, group.pose(i)->rotationDegrees, {1, 1, 1});
+            check(distance(basis.x, {0, 0, -1}) < 1e-9, "Group orientation");
+        }
+        group.undo();
+        check(!group.changed() && !group.canUndo() && group.restoredSelection() == ids,
+              "Group should undo as one action");
+        group.redo();
+        const auto rotatedPivot = *group.pivot(ids);
+        const Gizmo local(view, {}, 1, GizmoMode::Scale, rotatedPivot.rotationDegrees, {false, true});
+        GizmoDrag stretchDrag{local, local.center, rotatedPivot, 0};
+        group.beginDrag(ids, false);
+        group.updateDrag(stretchDrag, local.center + local.handles[0].direction * 100);
+        check(distance(group.pose(1)->position, {0, 0, -2}) < 1e-9 &&
+              std::abs(group.pose(0)->scale.x - 2) < 1e-9, "Local group stretch");
+        group.endDrag(false);
+        check(distance(group.pose(1)->position, {0, 0, -1}) < 1e-9, "Group cancel");
+        group.undo();
+        const Gizmo move(view, {}, 1, GizmoMode::Translate, {}, {true, false});
+        GizmoDrag translate{move, move.center, pivot, 0};
+        const auto dest = view.screen(view.toView({0.7, 0, 0}));
+        group.beginDrag(ids, true);
+        group.updateDrag(translate, dest);
+        group.endDrag(false);
+        check(group.canRedo() && group.geometry().size() == 1 && group.instances().size() == 1,
+              "Cancel group copy");
+        group.beginDrag(ids, true);
+        group.updateDrag(translate, dest);
+        group.endDrag(true);
+        check(group.restoredSelection() == std::vector<int>{3, 1} && group.pose(0)->position.x == -1 &&
+              group.pose(1)->position.x == 0 && group.pose(2)->position.x == 1 &&
+              group.pose(3)->position.x == 2, "Mixed duplicate and snapped pivot");
+        group.undo();
+        check(!group.changed() && group.restoredSelection() == ids && !group.pose(2), "Undo mixed copy");
+        group.redo();
+        check(group.pose(3)->position.x == 2 && group.pose(1)->position.x == 0, "Redo mixed copy");
+        auto pose = *group.pose(3);
+        pose.rotationDegrees = {0, 0, 45};
+        pose.scale = {1, 2, 1};
+        check(group.setTransform(3, pose), "Numeric geometry transform");
+        const Gizmo resize(view, pose.position, 1, GizmoMode::Scale);
+        GizmoDrag uniform{resize, resize.center, pose, 3};
+        group.beginDrag(3);
+        group.updateDrag(uniform, resize.center + Vec2{100, 0});
+        group.endDrag(true);
+        check(group.pose(3)->scale.y == 4 && group.pose(2)->scale.y == 1, "Scale one shape");
+        group.undo();
+        check(group.pose(3)->scale.y == 2, "Undo one shape");
+    }
 
     std::vector<double> depth(16);
     int pixels[16]{};

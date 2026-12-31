@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "Gizmo.h"
 #include <stdexcept>
 #include <algorithm>
 
@@ -29,7 +30,7 @@ void Scene::add(const fs::path& file, tykal::math::Vec3 position)
     record(Edit{int(placed.size() - 1), std::nullopt, placed.back(), meshes.at(name)});
 }
 
-static bool sameTransform(const tykal::ModelInstance& a, const tykal::ModelInstance& b)
+static bool sameTransform(const tykal::ObjectTransform& a, const tykal::ObjectTransform& b)
 {
     const auto same = [](tykal::math::Vec3 lhs, tykal::math::Vec3 rhs) {
         return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
@@ -38,18 +39,45 @@ static bool sameTransform(const tykal::ModelInstance& a, const tykal::ModelInsta
            same(a.shear, b.shear);
 }
 
-bool Scene::setTransform(int index, const tykal::ModelInstance& values)
+const Scene::Pose* Scene::pose(int index) const
 {
-    if (index < 0 || size_t(index) >= placed.size() || !values.validTransform()) return false;
-    if (drag && drag->index != index) return false;
-    auto& model = placed[index];
-    if (sameTransform(model, values)) return false;
-    const auto before = model;
-    model.position = values.position;
-    model.rotationDegrees = values.rotationDegrees;
-    model.scale = values.scale;
-    model.shear = values.shear;
-    if (!drag) record(Edit{index, before, model, {}});
+    if (index < 0) return nullptr;
+    if (size_t(index) < placed.size()) return &placed[index];
+    const auto i = size_t(index) - placed.size();
+    return i < solids.size() ? &solids[i].primitive.transform : nullptr;
+}
+
+std::optional<Scene::Pose> Scene::pivot(const std::vector<int>& indices) const
+{
+    if (indices.empty()) return std::nullopt;
+    Pose result;
+    for (int index : indices) {
+        const auto* value = pose(index);
+        if (!value) return std::nullopt;
+        if (indices.size() == 1) return *value;
+        result.position = result.position + value->position;
+        result.rotationDegrees = value->rotationDegrees;
+    }
+    result.position = result.position / double(indices.size());
+    return result;
+}
+
+void Scene::assign(int index, const Pose& value)
+{
+    if (size_t(index) < placed.size()) static_cast<Pose&>(placed[index]) = value;
+    else solids[size_t(index) - placed.size()].primitive.transform = value;
+}
+
+bool Scene::setTransform(int index, const Pose& values)
+{
+    const auto* old = pose(index);
+    if (!old || !values.validTransform() || sameTransform(*old, values)) return false;
+    if (drag) {
+        if (drag->targets.size() != 1 || drag->targets.front() != index) return false;
+    } else {
+        record(TransformEdit{{index}, {index}, {*old}, {values}});
+    }
+    assign(index, values);
     return true;
 }
 
@@ -57,7 +85,7 @@ int Scene::createGeometry(const tykal::Primitive& p)
 {
     if (drag || !p.valid()) return -1;
     const int index = int(solids.size());
-    solids.push_back({p, tykal::buildSurface(p)});
+    solids.push_back({p, tykal::buildLocalSurface(p)});
     record(GeometryEdit{index, std::nullopt, p});
     return int(placed.size()) + index;
 }
@@ -70,7 +98,7 @@ bool Scene::refineGeometry(int index, const tykal::Primitive& p)
     const auto old = solids[i].primitive;
     if (old.shape != p.shape || (old.size == p.size && old.height == p.height &&
         old.segments == p.segments && old.rings == p.rings)) return false;
-    solids[i] = {p, tykal::buildSurface(p)};
+    solids[i] = {p, tykal::buildLocalSurface(p)};
     // Typing a new size refines the creation action. Never overwrite a save point.
     if (cursor && cursor == history.size() && saved != cursor) {
         auto* edit = std::get_if<GeometryEdit>(&history.back());
@@ -118,6 +146,11 @@ void Scene::record(Change change)
 
 int Scene::replay(const Change& change, bool forward)
 {
+    restored.clear();
+    if (const auto* group = std::get_if<TransformEdit>(&change)) {
+        restore(*group, forward);
+        return restored.back();
+    }
     if (const auto* shape = std::get_if<GeometryEdit>(&change)) {
         const auto& target = forward ? shape->after : shape->before;
         const auto it = solids.begin() + shape->index;
@@ -125,7 +158,7 @@ int Scene::replay(const Change& change, bool forward)
             solids.erase(it);
             return -1;
         }
-        Geometry object{*target, tykal::buildSurface(*target)};
+        Geometry object{*target, tykal::buildLocalSurface(*target)};
         if (shape->before && shape->after) *it = std::move(object);
         else solids.insert(it, std::move(object));
         return int(placed.size()) + shape->index;
@@ -134,7 +167,7 @@ int Scene::replay(const Change& change, bool forward)
     const auto& value = forward ? edit.after : edit.before;
     if (!value) {
         remove(edit.index);
-        return edit.source;
+        return -1;
     }
     if (edit.before && edit.after) {
         placed[edit.index] = *value;
@@ -155,49 +188,106 @@ int Scene::redo()
     return canRedo() && !drag ? replay(history[cursor++], true) : -1;
 }
 
+// Models precede shapes in the outliner. Adding models shifts every shape's
+// display index, so use the original counts to resolve all source objects.
+void Scene::appendCopies(const TransformEdit& edit)
+{
+    for (int source : edit.sources) {
+        if (size_t(source) < edit.modelCount) placed.push_back(placed[source]);
+        else solids.push_back(solids[size_t(source) - edit.modelCount]);
+    }
+}
+
+void Scene::restore(const TransformEdit& edit, bool forward)
+{
+    if (edit.duplicate && !forward) {
+        placed.resize(edit.modelCount);
+        solids.resize(edit.shapeCount);
+    } else {
+        if (edit.duplicate) appendCopies(edit);
+        const auto& values = forward ? edit.after : edit.before;
+        for (size_t i = 0; i < values.size(); ++i) assign(edit.targets[i], values[i]);
+    }
+    restored = forward ? edit.targets : edit.sources;
+}
+
 int Scene::beginDrag(int index, bool duplicate)
 {
-    if (drag || index < 0 || size_t(index) >= placed.size()) return -1;
-    drag = Edit{index, placed[index], std::nullopt, {}};
+    return beginDrag(std::vector<int>{index}, duplicate);
+}
+
+int Scene::beginDrag(const std::vector<int>& indices, bool duplicate)
+{
+    if (drag || indices.empty()) return -1;
+    TransformEdit edit;
+    edit.sources = indices;
+    edit.duplicate = duplicate;
+    edit.modelCount = placed.size();
+    edit.shapeCount = solids.size();
+    int nextModel = int(placed.size());
+    int nextShape = nextModel + int(solids.size());
     if (duplicate) {
-        drag->source = index;
-        drag->index = int(placed.size());
-        placed.push_back(*drag->before);
+        for (int i : indices) if (i < int(placed.size())) ++nextShape;
     }
-    return drag->index;
+    for (int i : indices) {
+        const auto* original = pose(i);
+        if (!original) return -1;
+        edit.before.push_back(*original);
+        edit.targets.push_back(!duplicate ? i : size_t(i) < placed.size() ? nextModel++ : nextShape++);
+    }
+    if (duplicate) appendCopies(edit);
+    restored = edit.targets;
+    drag = std::move(edit);
+    return restored.back();
+}
+
+bool Scene::updateDrag(GizmoDrag& gesture, tykal::math::Vec2 mouse)
+{
+    if (!drag) return false;
+    const auto pivotResult = gesture.update(mouse);
+    auto& edit = *drag;
+    edit.after.clear();
+    bool changedAny = false;
+    for (size_t i = 0; i < edit.targets.size(); ++i) {
+        const auto& current = *pose(edit.targets[i]);
+        const auto next = edit.targets.size() == 1 ? pivotResult :
+            gesture.member(edit.before[i], current.rotationDegrees, pivotResult);
+        if (!next.validTransform()) return false;
+        edit.after.push_back(next);
+        if (!sameTransform(current, next)) changedAny = true;
+    }
+    if (changedAny) {
+        for (size_t i = 0; i < edit.targets.size(); ++i) assign(edit.targets[i], edit.after[i]);
+    }
+    return changedAny;
 }
 
 bool Scene::moved() const
 {
-    return !sameTransform(placed[drag->index], *drag->before);
+    for (size_t i = 0; i < drag->targets.size(); ++i) {
+        if (!sameTransform(*pose(drag->targets[i]), drag->before[i])) return true;
+    }
+    return false;
 }
 
 int Scene::endDrag(bool accept)
 {
     if (!drag) return -1;
-    int selection = drag->index;
     if (accept && moved()) {
-        drag->after = placed[selection];
-        if (drag->source >= 0) {
-            // Record only the final insertion so one undo removes the copy.
-            drag->geometry = meshes.at(drag->after->filename);
-            drag->before.reset();
-        }
+        drag->after.clear();
+        for (int i : drag->targets) drag->after.push_back(*pose(i));
         record(std::move(*drag));
-    } else if (drag->source >= 0) {
-        placed.pop_back();
-        selection = drag->source;
-    } else if (!accept) {
-        placed[selection] = *drag->before;
+    } else {
+        restore(*drag, false);
     }
     drag.reset();
-    return selection;
+    return restored.back();
 }
 
 void Scene::load(const fs::path& directory, Instances models, std::vector<tykal::Primitive> shapes)
 {
     Scene next;
-    for (const auto& p : shapes) next.solids.push_back({p, tykal::buildSurface(p)});
+    for (const auto& p : shapes) next.solids.push_back({p, tykal::buildLocalSurface(p)});
     for (const auto& model : models) {
         auto [entry, inserted] = next.meshes.try_emplace(model.filename);
         if (!inserted) continue;

@@ -13,14 +13,15 @@ public:
     const Scene& scene() const { return current; }
     int createGeometry(const tykal::Primitive& p) { return current.createGeometry(p); }
     bool refineGeometry(int index, const tykal::Primitive& p) { return current.refineGeometry(index, p); }
-    int beginDrag(int index, bool duplicate) { return current.beginDrag(index, duplicate); }
+    int beginDrag(const std::vector<int>& indices, bool duplicate) { return current.beginDrag(indices, duplicate); }
+    bool updateDrag(GizmoDrag& drag, tykal::math::Vec2 mouse) { return current.updateDrag(drag, mouse); }
     int endDrag(bool accept) { return current.endDrag(accept); }
     int undo() { return current.undo(); }
     int redo() { return current.redo(); }
     bool place(HWND frame, const std::filesystem::path& model, Vec3 position, const Camera& camera);
     void updateTitle(HWND frame, const Camera& camera);
     bool confirmChanges(HWND frame, const Camera& camera);
-    bool setTransform(int index, const tykal::ModelInstance& values);
+    bool setTransform(int index, const tykal::ObjectTransform& values);
     bool erase(HWND frame, int index, const Camera& camera);
     // True only when a new or opened scene replaces the current one.
     bool command(HWND frame, unsigned id, Camera& camera);

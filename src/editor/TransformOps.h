@@ -52,18 +52,15 @@ inline tykal::math::Vec3 rotateModel(tykal::math::Vec3 angles, int axis, double 
 // A nonuniform world stretch can turn a rotated box into a parallelepiped.
 // Factor the stretched basis as rotation * upper triangular shear * scale.
 // Factoring before the original scale preserves mirrored and zero-sized axes.
-inline void stretchWorld(tykal::ModelInstance& model, int axis, double factor)
+inline void stretchAlong(tykal::ObjectTransform& model, tykal::math::Vec3 direction, double factor)
 {
     using namespace tykal::math;
     if (factor == 1) return;
-    Vec3 stretch{1, 1, 1};
-    constexpr double Vec3::*components[] = {&Vec3::x, &Vec3::y, &Vec3::z};
-    stretch.*components[axis] = factor;
-    const Transform world({}, {}, stretch);
+    const auto stretch = [&](Vec3 v) { return v + direction * ((factor - 1) * dot(direction, v)); };
     Transform frame({}, model.rotationDegrees, {1, 1, 1}, model.shear);
-    const auto a = world.direction(frame.x);
-    const auto b = world.direction(frame.y);
-    const auto c = world.direction(frame.z);
+    const auto a = stretch(frame.x);
+    const auto b = stretch(frame.y);
+    const auto c = stretch(frame.z);
     frame.x = normalized(a);
     frame.z = normalized(cross(a, b));
     frame.y = cross(frame.z, frame.x);
@@ -73,5 +70,12 @@ inline void stretchWorld(tykal::ModelInstance& model, int axis, double factor)
     model.shear = {clean(dot(frame.x, b) / sy), clean(dot(frame.x, c) / sz), clean(dot(frame.y, c) / sz)};
     model.scale = {model.scale.x * length(a), model.scale.y * sy, model.scale.z * sz};
     model.rotationDegrees = eulerNear(frame, model.rotationDegrees);
+}
+
+inline void stretchWorld(tykal::ObjectTransform& model, int axis, double factor)
+{
+    using namespace tykal::math;
+    constexpr Vec3 axes[] = {axisX, axisY, axisZ};
+    stretchAlong(model, axes[axis], factor);
 }
 }

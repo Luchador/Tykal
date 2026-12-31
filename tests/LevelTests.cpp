@@ -86,11 +86,14 @@ void test(const fs::path& root)
     const size_t triangles[] = {2, 12, 48, 32, 8, 16};
     for (int i = 0; i < int(Shape::Count); ++i) {
         Primitive p{static_cast<Shape>(i), {2, -1, 3}, 0.75, 2.25, 8, 4};
+        p.transform.rotationDegrees = {17, 34, -23};
+        p.transform.scale = {2, -0.25, 0.75};
+        p.transform.shear = {0.5, -0.1, 0.25};
         placed.geometry.push_back(p);
-        const auto surface = buildSurface(p);
+        const auto surface = buildLocalSurface(p);
         check(surface.triangles.size() == triangles[i], "Wrong triangle count");
         const bool flat = p.shape == Shape::Plane || p.shape == Shape::Circle;
-        auto inside = p.anchor;
+        auto inside = -p.centreOffset();
         inside.y += 0.25;
         for (const auto& [a, b, c] : surface.triangles) {
             const auto v = surface.positions.at(a);
@@ -104,8 +107,11 @@ void test(const fs::path& root)
           "Lost models or geometry");
     for (int i = 0; i < int(Shape::Count); ++i) {
         const auto& p = mixed.geometry[i];
-        check(int(p.shape) == i && math::distance(p.anchor, {2, -1, 3}) == 0 && p.size == 0.75 &&
+        check(int(p.shape) == i && math::distance(p.transform.position - p.centreOffset(), {2, -1, 3}) == 0 && p.size == 0.75 &&
               p.height == 2.25 && p.segments == 8 && p.rings == 4, "Primitive round-trip");
+        check(math::distance(p.transform.rotationDegrees, {17, 34, -23}) == 0 &&
+              math::distance(p.transform.scale, {2, -0.25, 0.75}) == 0 &&
+              math::distance(p.transform.shear, {0.5, -0.1, 0.25}) == 0, "Primitive transform round-trip");
     }
     auto broken = mixed;
     broken.geometry[0].size = 0;
@@ -122,6 +128,12 @@ void test(const fs::path& root)
     expectError([&] { writeLevel(path, invalid, SaveMode::Replace); });
     check(readLevel(path).editorYaw == second.editorYaw, "Invalid save changed original");
     expectError([&] { readLevel(folder / "missing.lvl"); });
+    std::ofstream(path) << "TYKAL_LEVEL 5\neditor_camera 0 0 0 0 0\nmodels 0\ngeometry 1\nprimitive 1 4 5 6 2 1 32 16";
+    const auto oldShape = readLevel(path).geometry.at(0);
+    check(math::distance(oldShape.transform.position, {4, 6, 6}) == 0 &&
+          math::distance(oldShape.transform.scale, {1, 1, 1}) == 0, "Version 5 base-to-centre conversion");
+    std::ofstream(path) << "TYKAL_LEVEL 6\neditor_camera 0 0 0 0 0\nmodels 0\ngeometry 1\nprimitive 1 4 5 6 2 1 32 16";
+    expectError([&] { readLevel(path); });
     for (const char* record : {"6 0 0 0 1 1 32 16", "2 0 0 0 1 1 2 4", "3 0 0 0 1 1 32 999", "0 1"}) {
         std::ofstream(path) << "TYKAL_LEVEL 5\neditor_camera 0 0 0 0 0\nmodels 0\ngeometry 1\nprimitive " << record;
         expectError([&] { readLevel(path); });

@@ -119,6 +119,9 @@ bool CreationPanel::preview(int i)
     }
     wchar_t extra;
     if (!input || (input >> extra) || !next.valid()) return false;
+    // Initial dimensions grow from the clicked footprint. Later gizmo edits
+    // use the centre and end this panel's creation session.
+    next.transform.position = primitive.transform.position - primitive.centreOffset() + next.centreOffset();
     if (document.refineGeometry(selected, next)) {
         primitive = next;
         navigation.dirty = true;

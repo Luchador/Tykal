@@ -16,19 +16,18 @@ inline std::optional<Camera> frameSelection(const Scene& scene, const std::vecto
     if (width <= 0 || height <= 0) return std::nullopt;
     const auto visit = [&](auto include) {
         for (int index : indices) {
-            if (index < 0) continue;
+            const auto* pose = scene.pose(index);
+            if (!pose) continue;
+            const tykal::math::Transform transform(pose->position, pose->rotationDegrees, pose->scale, pose->shear);
+            const std::vector<Vec3>* positions;
             if (size_t(index) < scene.instances().size()) {
-                const auto& model = scene.instances()[index];
-                const auto* mesh = scene.mesh(model.filename);
+                const auto* mesh = scene.mesh(scene.instances()[index].filename);
                 if (!mesh) continue;
-                const tykal::math::Transform transform(model.position, model.rotationDegrees,
-                                                       model.scale, model.shear);
-                for (const auto& point : mesh->positions) include(transform.point(point));
+                positions = &mesh->positions;
             } else {
-                const auto i = size_t(index) - scene.instances().size();
-                if (i >= scene.geometry().size()) continue;
-                for (const auto& point : scene.geometry()[i].surface.positions) include(point);
+                positions = &scene.geometry()[size_t(index) - scene.instances().size()].surface.positions;
             }
+            for (auto point : *positions) include(transform.point(point));
         }
     };
 

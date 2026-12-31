@@ -69,6 +69,9 @@ struct Editor
     LevelDocument document;
     GizmoMode mode = GizmoMode::Translate;
     std::optional<GizmoDrag> axisDrag;
+    // A Shift-click may land on a handle covering the intended object.
+    // Wait for drag distance before treating it as a transform.
+    std::optional<int> shiftPick;
     int hotAxis = -1;
     WinTheme style;
     Divider hovered = Divider::None;
@@ -180,7 +183,7 @@ struct Editor
                                   objects, axisDrag ? axisDrag->axis : hotAxis, mode, toolbar.settings);
     }
 
-    // Gizmos, Properties and Delete still require one unambiguous target.
+    // Numeric properties and Delete act on a single selection.
     int selectedIndex() const { return objects.single(); }
 
     void zoomToSelected()
@@ -203,13 +206,18 @@ struct Editor
         InvalidateRect(outliner.body, nullptr, FALSE);
         const int index = selectedIndex();
         creation.selectionChanged(index);
-        transform.bind(index >= 0 && size_t(index) < document.scene().instances().size() ? index : -1);
+        transform.bind(index);
     }
 
     void selectObject(int index, bool toggle = false)
     {
         if (index < 0 || size_t(index) >= rows.size()) index = -1;
         objects.select(index, toggle);
+        syncSelection();
+    }
+
+    void syncSelection()
+    {
         const int activeIndex = objects.active();
         const auto row = activeIndex >= 0 ? rows[activeIndex] : nullptr;
         // The native tree has one caret. Extra rows are highlighted in NM_CUSTOMDRAW.
@@ -222,13 +230,11 @@ struct Editor
 
     Gizmo gizmo() const
     {
-        const int index = selectedIndex();
-        const auto& models = document.scene().instances();
+        const auto pivot = document.scene().pivot(objects.indices());
         RECT area{};
-        if (index < 0 || size_t(index) >= models.size() || !GetClientRect(viewport, &area) ||
-            !area.right || !area.bottom) return {};
-        return {navigation.camera.projection(area.right, area.bottom), models[index].position,
-                pixels(3, dpi) / 3.0, mode, models[index].rotationDegrees, toolbar.settings};
+        if (!pivot || !GetClientRect(viewport, &area) || !area.right || !area.bottom) return {};
+        return {navigation.camera.projection(area.right, area.bottom), pivot->position,
+                pixels(3, dpi) / 3.0, mode, pivot->rotationDegrees, toolbar.settings};
     }
 
     void updateGizmoDrag(LPARAM coordinates)
@@ -237,8 +243,19 @@ struct Editor
         MapWindowPoints(frame, viewport, &mouse, 1);
         auto& drag = *axisDrag;
         const Gizmo::Vec2 point{double(mouse.x), double(mouse.y)};
-        const auto model = drag.update(point);
-        if (document.setTransform(drag.index, model)) {
+        if (shiftPick) {
+            if (std::abs(point.x - drag.start.x) < GetSystemMetrics(SM_CXDRAG) &&
+                std::abs(point.y - drag.start.y) < GetSystemMetrics(SM_CYDRAG)) return;
+            const bool duplicate = drag.gizmo.mode == GizmoMode::Translate;
+            if (document.beginDrag(objects.indices(), duplicate) < 0) {
+                finishGizmoDrag(false);
+                return;
+            }
+            shiftPick.reset();
+            creation.close();
+            if (duplicate) refreshOutliner(-1, true);
+        }
+        if (document.updateDrag(drag, point)) {
             transform.refreshTransform();
             navigation.dirty = true;
         }
@@ -247,10 +264,14 @@ struct Editor
     void finishGizmoDrag(bool accept)
     {
         if (!axisDrag) return;
+        const auto toggle = shiftPick;
+        shiftPick.reset();
         axisDrag.reset();
-        const int selection = document.endDrag(accept);
+        const int selection = toggle ? -1 : document.endDrag(accept);
         if (GetCapture() == frame) ReleaseCapture();
-        if (rows.size() != document.scene().instances().size() + document.scene().geometry().size()) refreshOutliner(selection);
+        if (rows.size() != document.scene().instances().size() + document.scene().geometry().size())
+            refreshOutliner(selection, true);
+        if (accept && toggle && *toggle >= 0) selectObject(*toggle, true);
         hotAxis = -1;
         transform.refreshTransform();
         navigation.dirty = true;
@@ -277,7 +298,7 @@ struct Editor
             return true;
         }
         if (msg.hwnd == outliner.body && msg.message == WM_LBUTTONDOWN &&
-            ((msg.wParam & MK_CONTROL) || objects.multiple())) {
+            ((msg.wParam & MK_SHIFT) || objects.multiple())) {
             TVHITTESTINFO hit{};
             hit.pt = {GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam)};
             TVITEMW item{};
@@ -285,7 +306,7 @@ struct Editor
             item.mask = TVIF_PARAM;
             if (item.hItem && TreeView_GetItem(outliner.body, &item)) {
                 SetFocus(outliner.body);
-                selectObject(int(item.lParam), (msg.wParam & MK_CONTROL) != 0);
+                selectObject(int(item.lParam), (msg.wParam & MK_SHIFT) != 0);
                 return true;
             }
         }
@@ -325,26 +346,28 @@ struct Editor
             SetFocus(viewport); // Finish numeric previews before changing selection.
             const auto handles = gizmo();
             const int axis = handles.hit(mouse);
-            if (axis >= 0 && !(msg.wParam & MK_CONTROL)) {
+            RECT area{};
+            GetClientRect(viewport, &area);
+            const int picked = sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
+                                                  area.right, area.bottom);
+            const bool shift = (msg.wParam & MK_SHIFT) != 0;
+            if (axis >= 0) {
                 navigation.cancel();
                 SetCapture(frame);
                 if (GetCapture() == frame) {
-                    const bool duplicate = mode == GizmoMode::Translate && (msg.wParam & MK_SHIFT);
-                    const int index = document.beginDrag(selectedIndex(), duplicate);
-                    if (index < 0) {
+                    const auto pivot = document.scene().pivot(objects.indices());
+                    if (!pivot || (!shift && document.beginDrag(objects.indices(), false) < 0)) {
                         ReleaseCapture();
                         return true;
                     }
-                    if (duplicate) refreshOutliner(index);
-                    axisDrag = GizmoDrag{handles, mouse, document.scene().instances()[index], index, axis};
+                    if (shift) shiftPick = picked;
+                    else creation.close();
+                    axisDrag = GizmoDrag{handles, mouse, *pivot, axis};
                     navigation.dirty = true;
                 }
                 return true;
             }
-            RECT area{};
-            GetClientRect(viewport, &area);
-            selectObject(sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
-                                           area.right, area.bottom), (msg.wParam & MK_CONTROL) != 0);
+            selectObject(picked, shift);
             return false;
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE &&
@@ -357,7 +380,7 @@ struct Editor
         return false;
     }
 
-    void refreshOutliner(int selection = -1)
+    void refreshOutliner(int selection = -1, bool restoreGroup = false)
     {
         hotAxis = -1;
         const auto& scene = document.scene();
@@ -388,7 +411,13 @@ struct Editor
             auto label = std::wstring(shapeNames[type]) + L" " + std::to_wstring(++numbers[type]);
             appendRow(label);
         }
-        selectObject(selection);
+        if (restoreGroup && !scene.restoredSelection().empty()) {
+            objects.select(-1);
+            for (int index : scene.restoredSelection()) objects.select(index, true);
+            syncSelection();
+        } else {
+            selectObject(selection);
+        }
     }
 
     void createAt(POINT point)
@@ -399,11 +428,10 @@ struct Editor
         if (!GetClientRect(viewport, &area) || !PtInRect(&area, local)) return;
         const int choice = style.creationPopup(frame, point);
         if (choice < 0 || choice >= int(tykal::Shape::Count)) return;
-        tykal::Primitive p;
-        p.shape = static_cast<tykal::Shape>(choice);
-        if (p.shape >= tykal::Shape::Sphere) p.size = 0.5;
+        const auto type = static_cast<tykal::Shape>(choice);
         const auto projection = navigation.camera.projection(area.right, area.bottom);
-        p.anchor = toolbar.settings.placement(projection.dropPosition(local.x, local.y));
+        const auto base = toolbar.settings.placement(projection.dropPosition(local.x, local.y));
+        const tykal::Primitive p{type, base, type >= tykal::Shape::Sphere ? 0.5 : 1.0};
         const int index = document.createGeometry(p);
         if (index < 0) return;
         refreshOutliner(index);
@@ -755,7 +783,7 @@ struct Editor
                 const bool undo = LOWORD(wParam) == IDM_EDIT_UNDO;
                 if (undo ? document.scene().canUndo() : document.scene().canRedo()) {
                     SetFocus(viewport);
-                    refreshOutliner(undo ? document.undo() : document.redo());
+                    refreshOutliner(undo ? document.undo() : document.redo(), true);
                 }
                 return 0;
             }
@@ -878,7 +906,9 @@ bool runEditor()
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (IsChild(editor.properties.body, GetFocus())) editor.creation.close();
         if (editor.view && editor.navigation.dirty) {
+            if (editor.creation.isEditing(GetFocus())) editor.transform.refreshTransform();
             editor.document.updateTitle(hwnd, editor.navigation.camera);
         }
 

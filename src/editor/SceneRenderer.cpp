@@ -85,7 +85,7 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             std::fill_n(pixels + size_t(y) * stride, width,
                         0xff000000u | (Uint32(bg.r) << 16) | (Uint32(bg.g) << 8) | bg.b);
         }
-        // Both paths share depth and picking, but only GLBs need instance transforms.
+        // Models and generated surfaces share transforms, depth and picking.
         const auto drawSurface = [&](int index, const auto& positions, const auto& triangles) {
             vertices.resize(positions.size());
             for (size_t i = 0; i < positions.size(); ++i) vertices[i] = view.toView(positions[i]);
@@ -102,20 +102,19 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
                 }
             }
         };
-        int index = -1;
+        const auto drawObject = [&](int index, const tykal::ObjectTransform& pose, const auto& mesh) {
+            const tykal::math::Transform transform(pose.position, pose.rotationDegrees, pose.scale, pose.shear);
+            world.resize(mesh.positions.size());
+            for (size_t i = 0; i < world.size(); ++i) world[i] = transform.point(mesh.positions[i]);
+            drawSurface(index, world, mesh.triangles);
+        };
+        int index = 0;
         for (const auto& instance : scene.instances()) {
+            if (const auto* mesh = scene.mesh(instance.filename)) drawObject(index, instance, *mesh);
             ++index;
-            const auto* mesh = scene.mesh(instance.filename);
-            if (!mesh) continue;
-            const tykal::math::Transform transform(instance.position, instance.rotationDegrees, instance.scale, instance.shear);
-            world.resize(mesh->positions.size());
-            for (size_t i = 0; i < world.size(); ++i) {
-                world[i] = transform.point(mesh->positions[i]);
-            }
-            drawSurface(index, world, mesh->triangles);
         }
         for (const auto& object : scene.geometry()) {
-            drawSurface(++index, object.surface.positions, object.surface.triangles);
+            drawObject(index++, object.primitive.transform, object.surface);
         }
         if (selection.active() >= 0) {
             constexpr auto amber = theme::outline;
@@ -126,11 +125,9 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         if (!SDL_RenderTexture(renderer, texture, nullptr, nullptr)) return false;
     }
     if (!drawAxes(renderer, camera, axisWidth)) return false;
-    const int selected = selection.single();
-    if (selected >= 0 && size_t(selected) < scene.instances().size()) {
-        const auto& model = scene.instances()[selected];
-        const Gizmo gizmo(camera.projection(width, height), model.position, axisWidth / 3.0,
-                          mode, model.rotationDegrees, settings);
+    if (const auto pivot = scene.pivot(selection.indices())) {
+        const Gizmo gizmo(camera.projection(width, height), pivot->position, axisWidth / 3.0,
+                          mode, pivot->rotationDegrees, settings);
         if (!drawGizmo(renderer, gizmo, highlight)) return false;
     }
     return SDL_RenderPresent(renderer);

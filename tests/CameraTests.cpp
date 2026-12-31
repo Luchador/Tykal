@@ -75,14 +75,14 @@ int main()
     const Gizmo scales(view, pivot, 1.5, GizmoMode::Scale, {0, 90, 0}, {false, true});
     check(close(scales.handles[0].axis.z, -1), "Scale axes must follow model orientation");
     check(scales.hit(scales.center) == 3, "Uniform scale target");
-    GizmoDrag uniform{scales, scales.center, instance, 0, 3};
+    GizmoDrag uniform{scales, scales.center, instance, 3};
     check(close(tykal::math::distance(uniform.update(scales.center + Gizmo::Vec2{0, -150}).scale,
                                       {2, 4, 6}), 0), "Uniform scale must preserve ratios");
     for (int i = 0; i < 3; ++i) {
         const auto& ring = rings.rings[i];
         const auto start = rings.center + ring.point(0);
         check(rings.hit(start) == i, "Missed rotation ring");
-        GizmoDrag turn{rings, start, instance, 0, i};
+        GizmoDrag turn{rings, start, instance, i};
         for (int step = 1; step <= 120; ++step) {
             const auto result = turn.update(rings.center + ring.point(step));
             check(close(result.rotationDegrees.*components[i], 360.0 * step / Gizmo::segments),
@@ -92,7 +92,7 @@ int main()
         const auto& h = scales.handles[i];
         const auto tip = scales.center + h.direction * h.length;
         check(scales.hit(tip) == i, "Missed scale handle");
-        GizmoDrag resize{scales, tip, instance, 0, i};
+        GizmoDrag resize{scales, tip, instance, i};
         const auto result = resize.update(tip - h.direction * 150);
         check(close(result.scale.*components[i], 0.5 * (i + 1)), "Wrong scale factor");
         check(close(result.scale.*components[(i + 1) % 3], instance.scale.*components[(i + 1) % 3]),
@@ -112,7 +112,7 @@ int main()
     for (bool local : {false, true}) {
         grid.local = local;
         const Gizmo move(view, pivot, 1, GizmoMode::Translate, angles, grid);
-        GizmoDrag drag{move, move.center, instance, 0, 0};
+        GizmoDrag drag{move, move.center, instance, 0};
         const auto axis = move.handles[0].axis;
         const auto updated = drag.update(view.screen(view.toView(pivot + axis * 0.72)));
         const Vec3 expected = local ? pivot + Vec3{std::sqrt(0.5), 0, -std::sqrt(0.5)}
