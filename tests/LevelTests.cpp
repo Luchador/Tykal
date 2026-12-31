@@ -82,6 +82,19 @@ void test(const fs::path& root)
     writeLevel(path, placed, SaveMode::Replace);
     check(math::distance(readLevel(path).models[1].shear, placed.models[1].shear) == 0,
           "World stretch did not round-trip");
+    {
+        auto nested = placed;
+        nested.models[0].filename = fs::path("Furniture") / "Tables" / name;
+        writeLevel(path, nested, SaveMode::Replace);
+        const auto restored = readLevel(path);
+        check(restored.models[0].filename == nested.models[0].filename &&
+              restored.models[1].filename == name, "Nested paths lost on save");
+        for (auto badPath : {"../X.glb", "A/../X.glb", "A/./X.glb", "A/NUL/X.glb", "A /X.glb",
+                             "/outside/X.glb", "C:/X.glb", "A/..\\X.glb", "dir:/X.glb"}) {
+            nested.models[0].filename = badPath;
+            expectError([&] { writeLevel(path, nested, SaveMode::Replace); });
+        }
+    }
     // A mixed level stores parametric shapes alongside existing model records.
     const size_t triangles[] = {2, 12, 48, 32, 8, 16};
     for (int i = 0; i < int(Shape::Count); ++i) {

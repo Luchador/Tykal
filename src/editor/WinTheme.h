@@ -21,8 +21,8 @@ public:
     static INT_PTR paintDialog(UINT message, WPARAM wp, LPARAM lp);
     bool usesHighContrast() const { return highContrast; }
     void initialize(HWND frame);
-    void apply(HWND frame, HWND browser, HWND outliner, HWND properties);
-    bool modelPopup(HWND frame, POINT point) const;
+    void apply(HWND frame, HWND browser, HWND outliner, HWND properties, HWND folders);
+    UINT browserPopup(HWND frame, POINT point, bool models) const;
     int creationPopup(HWND frame, POINT point, bool directional, bool ambient) const;
     void paintTab(const DRAWITEMSTRUCT& item, bool active, int dpi) const;
     void paintHeading(const DRAWITEMSTRUCT& item, PanelIcon icon, HFONT font, int dpi) const;
@@ -43,6 +43,7 @@ private:
 
     // Win32 retains the item data and background brushes for the menu's lifetime.
     std::deque<Entry> entries;
+    HMENU folderMenu = nullptr;
     HMENU modelMenu = nullptr;
     HMENU viewportMenu = nullptr;
     HFONT menuFont = nullptr;

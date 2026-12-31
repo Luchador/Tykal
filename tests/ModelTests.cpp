@@ -1,3 +1,4 @@
+#include "common/AssetFolders.h"
 #include "editor/Lighting.h"
 #include "editor/Gizmo.h"
 #include "editor/Framing.h"
@@ -69,9 +70,45 @@ void test(const fs::path& root)
     expectFailure(root / "broken.glb", folder);
     const auto models = tykal::listModels(folder);
     check(models.size() == 1 && models.front() == target, "Rescan after import");
+    {
+        for (const auto* tab : {"models", "textures", "particles"}) {
+            const auto directory = root / tab;
+            auto parent = tykal::createAssetFolder(directory, {}, "Rooms");
+            auto nested = tykal::createAssetFolder(directory, parent, fs::u8path(u8"Hall \u6c34"));
+            check(fs::is_directory(directory / nested) && tykal::assetFolders(directory, parent).at(0) == nested,
+                  "Folder tree does not match disk");
+            bool rejected = false;
+            try { tykal::createAssetFolder(directory, {}, parent); }
+            catch (const std::runtime_error&) { rejected = true; }
+            check(rejected && fs::is_directory(directory / nested), "Duplicate folder");
+        }
+        for (auto name : {"", ".", "..", "../escape", "X/Y", "X\\Y", "D:", "NUL", "COM1.txt", "x.", "x "})
+            check(!tykal::validAssetName(name), "Invalid Windows folder accepted");
+        const auto room = tykal::assetFolders(folder, "Rooms").at(0);
+        const auto nestedFile = tykal::importModel(target, folder / room);
+        check(tykal::listModels(folder / room).at(0) == nestedFile &&
+              tykal::listModels(folder).size() == 1, "Thumbnails should be scoped to the current folder");
+        editor::Scene nestedScene;
+        nestedScene.add(target, {}, folder);
+        nestedScene.add(nestedFile, {}, folder);
+        nestedScene.load(folder, nestedScene.instances());
+        const auto key = room / target.filename();
+        check(nestedScene.mesh(key) && nestedScene.mesh(target.filename()) &&
+              nestedScene.mesh(key) != nestedScene.mesh(target.filename()), "Models with identical basenames merged");
+        std::error_code ec;
+        fs::create_directory_symlink(root / "textures", folder / "Link", ec);
+        if (!ec) {
+            check(tykal::assetFolders(folder, {}).size() == 1, "Linked folder visible");
+            bool blocked = false;
+            try { tykal::createAssetFolder(folder, "Link", "Forbidden"); }
+            catch (const std::runtime_error&) { blocked = true; }
+            check(blocked && !fs::exists(root / "textures/Forbidden"), "Followed folder link");
+            fs::remove(folder / "Link");
+        }
+    }
     editor::Scene scene;
-    scene.add(target, {});
-    scene.add(target, {1, 2, 3});
+    scene.add(target, {}, folder);
+    scene.add(target, {1, 2, 3}, folder);
     check(scene.instances().size() == 2 && scene.mesh(target.filename()), "Repeated drops");
     auto changed = scene.instances()[0];
     check(!scene.setTransform(0, changed), "Unchanged placement marked dirty");
@@ -137,12 +174,12 @@ void test(const fs::path& root)
           scene.mesh(target.filename()), "Deleting one placement affected its sibling");
     check(scene.erase(1) && scene.erase(0) && !scene.mesh(target.filename()) &&
           fs::exists(target), "Removing placements must preserve the source file");
-    scene.add(target, {});
+    scene.add(target, {}, folder);
     scene.load(folder, {});
     check(scene.instances().empty() && !scene.mesh(target.filename()), "Stale scene after reload");
 
     check(!scene.canUndo() && !scene.changed(), "Load did not clear history");
-    scene.add(target, {});
+    scene.add(target, {}, folder);
     check(scene.changed() && scene.canUndo(), "Addition not recorded");
     scene.undo();
     check(scene.instances().empty() && !scene.changed(), "Undo placement");

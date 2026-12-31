@@ -9,13 +9,25 @@ The two right panels share a width. Divider settings last until the editor close
 
 ## Content Browser
 
-**Models** opens by default. Right-click empty space in the list and choose **Import Model...**, then select a self-contained glTF 2.0 Binary (`.glb`) file. The editor validates the model and copies the original file to `assets/models`. If another file already has the same name, rename the incoming model before importing.
+Right-click in **Models**, **Textures** or **Particles** and choose **New Folder** at the top of the menu. Enter a Windows folder name and click **Create**. The new folder appears under the selected folder and is selected automatically. To create a sibling, right-click its parent. To create a top-level folder, right-click the tab's root row.
 
-On startup the editor scans the top level of `assets/models` and generates thumbnails from the geometry. Switching back to Models also refreshes the list. A standalone copy outside the source tree uses the assets folder beside the executable, just like levels.
+Use the arrows to expand or collapse branches. Each tab remembers its selection during the session. Click the tab again to refresh after changing folders in File Explorer.
+
+| Tab | Folder on disk |
+| --- | --- |
+| Models | `assets/models` |
+| Textures | `assets/textures` |
+| Particles | `assets/particles` |
+
+These are real directories shared with File Explorer. Folder creation is independent of level saves and scene undo. The editor skips linked folders and junctions.
+
+**Models** opens by default. Select a folder to see its thumbnails below the tree. Right-click and choose **Import Model...** to copy a self-contained glTF 2.0 Binary (`.glb`) into that folder. An import cannot overwrite an existing file. Separate folders can contain models with the same filename. The Scene Outliner shows the folder path for nested models.
+
+Levels store model paths relative to `assets/models`, for example `Furniture/Chairs/Oak.glb`. Existing top-level model references still work. Moving or renaming a folder in Explorer does not rewrite references in saved levels. A standalone copy outside the source tree uses the assets folder beside the executable, just like levels.
 
 In Blender, export with **+Y Up** and mesh compression disabled. Embed all images. Previews use neutral shading and the default scene's static node transforms. They omit textures, animation, skinning and morph deformation. Draco, Meshopt and sparse position or index data are unsupported.
 
-**Textures** and **Particles** are empty for now.
+**Textures** and **Particles** support folder organization. Asset import is currently available only in **Models**.
 
 ## Lighting a level
 
@@ -53,7 +65,7 @@ Drag a thumbnail from **Models** into the viewport with the left mouse button. A
 
 The exported origin lands on the Y = 0 plane under the pointer. If the ray misses the plane in front of the camera, placement falls back to five metres along that ray. Scale and orientation come from the GLB. For large rooms, move back with **S** to see the exterior.
 
-Each drop adds a separate entry to the **Scene Outliner** and marks the level as modified. Repeated placements share mesh data. Press **Ctrl+S** to save. On reopen, missing or unreadable models appear as **[unavailable]** and keep their saved positions. Restore the file in `assets/models` and reopen the level to load it again.
+Each drop adds a separate entry to the **Scene Outliner** and marks the level as modified. Repeated placements share mesh data. Press **Ctrl+S** to save. On reopen, missing or unreadable models appear as **[unavailable]** and keep their saved positions. Restore the file at its original path under `assets/models` and reopen the level to load it again.
 
 ## Selecting and deleting models
 
@@ -130,7 +142,7 @@ The title bar shows the current filename. An asterisk marks an unsaved view. Bef
 
 Levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Levels with geometry and no lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 7. Levels without geometry or lights use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 7. Levels without geometry or lights use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3

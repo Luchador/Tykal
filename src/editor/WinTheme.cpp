@@ -91,6 +91,7 @@ void drawIcon(HDC dc, PanelIcon icon, int dpi, int y, COLORREF color)
 
 WinTheme::~WinTheme()
 {
+    if (folderMenu) DestroyMenu(folderMenu);
     if (modelMenu) DestroyMenu(modelMenu);
     if (viewportMenu) DestroyMenu(viewportMenu);
     if (menuFont) DeleteObject(menuFont);
@@ -160,6 +161,10 @@ void WinTheme::initialize(HWND frame)
     popup = CreateSolidBrush(rgb(theme::panel));
     registerMenu(GetMenu(frame), true);
     modelMenu = CreatePopupMenu();
+    folderMenu = CreatePopupMenu();
+    for (HMENU menu : {modelMenu, folderMenu})
+        AppendMenuW(menu, MF_STRING, IDM_NEW_FOLDER, L"&New Folder");
+    registerMenu(folderMenu, false);
     AppendMenuW(modelMenu, MF_STRING, IDM_MODEL_IMPORT, L"&Import Model...");
     registerMenu(modelMenu, false);
 
@@ -185,10 +190,10 @@ int WinTheme::creationPopup(HWND frame, POINT point, bool directional, bool ambi
                             point.x, point.y, frame, nullptr) - 1;
 }
 
-bool WinTheme::modelPopup(HWND frame, POINT point) const
+UINT WinTheme::browserPopup(HWND frame, POINT point, bool models) const
 {
-    return TrackPopupMenuEx(modelMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                            point.x, point.y, frame, nullptr) == IDM_MODEL_IMPORT;
+    return TrackPopupMenuEx(models ? modelMenu : folderMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                            point.x, point.y, frame, nullptr);
 }
 
 void WinTheme::paintTab(const DRAWITEMSTRUCT& item, bool active, int dpi) const
@@ -240,7 +245,7 @@ void WinTheme::registerMenu(HMENU menu, bool top)
     }
 }
 
-void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties)
+void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties, HWND folders)
 {
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);
@@ -257,21 +262,24 @@ void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties)
 
     applyCaption(frame, highContrast);
 
-    for (HWND control : {browser, outliner, properties}) {
+    for (HWND control : {browser, outliner, properties, folders}) {
         SetWindowTheme(control, highContrast ? nullptr : L"DarkMode_Explorer", nullptr);
     }
     const COLORREF body = highContrast ? GetSysColor(COLOR_WINDOW) : rgb(theme::panel);
     const COLORREF text = highContrast ? GetSysColor(COLOR_WINDOWTEXT) : rgb(theme::text);
     setListColors(browser, body, text);
-    TreeView_SetBkColor(outliner, body);
-    TreeView_SetTextColor(outliner, text);
-    TreeView_SetLineColor(outliner, highContrast ? text : rgb(theme::grip));
+    for (HWND tree : {outliner, folders}) {
+        TreeView_SetBkColor(tree, body);
+        TreeView_SetTextColor(tree, text);
+        TreeView_SetLineColor(tree, highContrast ? text : rgb(theme::grip));
+    }
 
     MENUINFO info{};
     info.cbSize = sizeof(info);
     info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
     info.hbrBack = highContrast ? GetSysColorBrush(COLOR_MENU) : popup;
     SetMenuInfo(GetMenu(frame), &info);
+    SetMenuInfo(folderMenu, &info);
     SetMenuInfo(modelMenu, &info);
     SetMenuInfo(viewportMenu, &info);
     info.fMask = MIM_BACKGROUND;

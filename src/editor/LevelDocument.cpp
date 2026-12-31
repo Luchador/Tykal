@@ -273,7 +273,7 @@ bool LevelDocument::place(HWND frame, const fs::path& model, Vec3 position, cons
 {
     try 
     {
-        current.add(model, position);
+        current.add(model, position, assetsDirectory() / "models");
         updateTitle(frame, camera);
 
         return true;

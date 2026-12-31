@@ -1,3 +1,4 @@
+#include "common/AssetFolders.h"
 #include "Level.h"
 #include "math/Angles.h"
 
@@ -31,10 +32,7 @@ void validate(const Level& level)
     if (!validLights(level.lights)) throw std::runtime_error("Invalid light settings or too many lights.");
     for (const auto& instance : level.models) {
         const auto& name = instance.filename;
-        const auto text = name.u8string();
-        if (name != name.filename() || uppercase(name.extension().wstring()) != L".GLB" ||
-            text.find_first_of("<>:\"/\\|?*") != std::string::npos ||
-            text.find_first_of("\x00\r\n", 0, 3) != std::string::npos ||
+        if (!validAssetPath(name) || uppercase(name.extension().wstring()) != L".GLB" ||
             !instance.validTransform()) {
             throw std::runtime_error("Invalid model filename or transform.");
         }
@@ -194,7 +192,7 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
             const auto& p = model.position;
             const auto& r = model.rotationDegrees;
             const auto& s = model.scale;
-            out << "model " << std::quoted(model.filename.u8string()) << ' '
+            out << "model " << std::quoted(model.filename.generic_u8string()) << ' '
                 << p.x << ' ' << p.y << ' ' << p.z << ' '
                 << r.x << ' ' << r.y << ' ' << r.z << ' '
                 << s.x << ' ' << s.y << ' ' << s.z;

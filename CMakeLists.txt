@@ -25,7 +25,7 @@ target_include_directories(TykalMath INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src"
 target_compile_features(TykalMath INTERFACE cxx_std_17)
 target_sources(TykalMath INTERFACE src/math/Angles.h src/math/Vector.h src/math/Transform.h)
 
-add_library(TykalModels STATIC src/common/Model.cpp src/common/Model.h)
+add_library(TykalModels STATIC src/common/AssetFolders.h src/common/Model.cpp src/common/Model.h)
 target_include_directories(TykalModels SYSTEM PRIVATE third_party/cgltf)
 target_link_libraries(TykalModels PUBLIC TykalMath)
 
@@ -74,7 +74,7 @@ add_executable(TykalEditor WIN32
     src/editor/Layout.cpp
     src/editor/Layout.h
     resources/Editor.rc)
-target_link_libraries(TykalEditor PRIVATE TykalModels ole32 windowscodecs comdlg32 comctl32 uxtheme dwmapi)
+target_link_libraries(TykalEditor PRIVATE TykalModels shell32 ole32 windowscodecs comdlg32 comctl32 uxtheme dwmapi)
 
 # Both programs share an output folder and one copy of SDL3.dll.
 set(bin_dir "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
@@ -117,6 +117,7 @@ if(TYKAL_BUILD_TESTS)
     target_compile_definitions(LevelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     add_executable(ModelTests src/editor/Camera.cpp src/common/Geometry.cpp tests/ModelTests.cpp src/editor/Scene.cpp src/editor/ModelThumbnail.cpp)
     target_link_libraries(ModelTests PRIVATE TykalModels)
+    target_compile_definitions(ModelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_include_directories(ModelTests PRIVATE "${sdl_dir}/include")
     add_test(NAME Model COMMAND ModelTests)
     foreach(test IN ITEMS LayoutTests CameraTests MathTests LevelTests ModelTests)

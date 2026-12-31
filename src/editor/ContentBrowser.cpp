@@ -1,4 +1,7 @@
 #include "ContentBrowser.h"
+#include "common/AssetFolders.h"
+#include <shellapi.h>
+#include <objbase.h>
 #include "AssetPaths.h"
 #include "Layout.h"
 #include "ModelThumbnail.h"
@@ -13,11 +16,189 @@ namespace editor
 {
 namespace fs = std::filesystem;
 
+namespace
+{
+struct FolderDialog
+{
+    fs::path root, parent, created;
+
+    static INT_PTR CALLBACK process(HWND dialog, UINT msg, WPARAM wp, LPARAM lp)
+    {
+        if (msg == WM_INITDIALOG) {
+            SetWindowLongPtrW(dialog, DWLP_USER, lp);
+            WinTheme::styleDialog(dialog);
+            SendDlgItemMessageW(dialog, IDC_FOLDER_NAME, EM_SETLIMITTEXT, 255, 0);
+            SetDlgItemTextW(dialog, IDC_FOLDER_NAME, L"New Folder");
+            SendDlgItemMessageW(dialog, IDC_FOLDER_NAME, EM_SETSEL, 0, -1);
+            return TRUE;
+        }
+        if (msg == WM_COMMAND && LOWORD(wp) == IDCANCEL) {
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
+        if (msg == WM_COMMAND && LOWORD(wp) == IDOK) {
+            auto& state = *reinterpret_cast<FolderDialog*>(GetWindowLongPtrW(dialog, DWLP_USER));
+            wchar_t name[256]{};
+            GetDlgItemTextW(dialog, IDC_FOLDER_NAME, name, 256);
+            try {
+                state.created = tykal::createAssetFolder(state.root, state.parent, name);
+                EndDialog(dialog, IDOK);
+            } catch (const std::exception& error) {
+                showError(dialog, state.root / state.parent, error);
+                SetFocus(GetDlgItem(dialog, IDC_FOLDER_NAME));
+                SendDlgItemMessageW(dialog, IDC_FOLDER_NAME, EM_SETSEL, 0, -1);
+            }
+            return TRUE;
+        }
+        return WinTheme::paintDialog(msg, wp, lp);
+    }
+};
+
+constexpr const wchar_t* names[] = {L"Models", L"Textures", L"Particles"};
+constexpr const wchar_t* directories[] = {L"models", L"textures", L"particles"};
+}
+
+void ContentBrowser::newFolder()
+{
+    FolderDialog dialog{root, current(), {}};
+    const auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_NEW_FOLDER),
+                                        frame, FolderDialog::process, reinterpret_cast<LPARAM>(&dialog));
+    if (result == IDOK) {
+        current() = dialog.created;
+        rebuildTree();
+        SetFocus(tree);
+    } else if (result == -1) {
+        MessageBoxW(frame, L"Could not open the folder dialog.", L"New Folder", MB_ICONERROR);
+    }
+}
+
+HTREEITEM ContentBrowser::insertFolder(HTREEITEM parent, const fs::path& path)
+{
+    auto label = path.empty() ? std::wstring(names[active - IDC_MODELS]) : path.filename().wstring();
+    TVINSERTSTRUCTW row{};
+    row.hParent = parent;
+    row.hInsertAfter = TVI_LAST;
+    row.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_CHILDREN | TVIF_IMAGE | TVIF_SELECTEDIMAGE;
+    row.item.pszText = label.data();
+    row.item.lParam = static_cast<LPARAM>(paths.size());
+    // Only look far enough ahead to decide whether to show the expand button.
+    std::error_code ec;
+    for (fs::directory_iterator it(root / path, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!tykal::assetLink(it->path()) && it->is_directory(ec)) {
+            row.item.cChildren = 1;
+            break;
+        }
+    }
+    paths.push_back(path);
+    return TreeView_InsertItem(tree, &row);
+}
+
+void ContentBrowser::populate(HTREEITEM parent, const fs::path& path)
+{
+    if (TreeView_GetChild(tree, parent)) return;
+    const auto children = tykal::assetFolders(root, path);
+    for (const auto& child : children) insertFolder(parent, child);
+}
+
+void ContentBrowser::rebuildTree()
+{
+    rebuilding = true;
+    SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+    TreeView_DeleteAllItems(tree);
+    paths.clear();
+    const auto wanted = current();
+    current().clear();
+    root.clear();
+    try {
+        root = tykal::assetPath(assetsDirectory(), directories[active - IDC_MODELS]);
+        auto selected = insertFolder(TVI_ROOT, {});
+        populate(selected, {});
+        TreeView_Expand(tree, selected, TVE_EXPAND);
+        // Reopen only the selected branch. A removed folder falls back to its nearest ancestor.
+        for (const auto& part : wanted) {
+            populate(selected, current());
+            TreeView_Expand(tree, selected, TVE_EXPAND);
+            const auto childPath = current() / part;
+            TVITEMW item{};
+            item.mask = TVIF_PARAM;
+            item.hItem = TreeView_GetChild(tree, selected);
+            while (item.hItem && TreeView_GetItem(tree, &item) && paths[item.lParam] != childPath)
+                item.hItem = TreeView_GetNextSibling(tree, item.hItem);
+            if (!item.hItem) break;
+            current() = childPath;
+            selected = item.hItem;
+        }
+        TreeView_SelectItem(tree, selected);
+        TreeView_EnsureVisible(tree, selected);
+    } catch (const std::exception& error) {
+        showError(frame, root, error);
+    }
+    SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(tree, nullptr, TRUE);
+    rebuilding = false;
+    refresh();
+}
+
+LRESULT ContentBrowser::treeNotify(const NMHDR* header, const WinTheme& style)
+{
+    if (rebuilding) return 0;
+    if (header->code == NM_RCLICK) {
+        POINT point{};
+        GetCursorPos(&point);
+        TVHITTESTINFO hit{};
+        hit.pt = point;
+        ScreenToClient(tree, &hit.pt);
+        if (auto item = TreeView_HitTest(tree, &hit)) TreeView_SelectItem(tree, item);
+        contextMenu(point, style);
+        return TRUE;
+    }
+    if (header->code == TVN_SELCHANGEDW || header->code == TVN_ITEMEXPANDINGW) {
+        const auto& change = *reinterpret_cast<const NMTREEVIEWW*>(header);
+        const auto& item = change.itemNew;
+        if (!item.hItem || size_t(item.lParam) >= paths.size()) return 0;
+        const auto path = paths[item.lParam];
+        if (header->code == TVN_SELCHANGEDW) {
+            current() = path;
+            refresh();
+        } else if (change.action == TVE_EXPAND) {
+            try {
+                populate(item.hItem, path);
+            } catch (const std::exception& error) {
+                showError(frame, root / path, error);
+                return TRUE;
+            }
+        }
+    }
+    return 0;
+}
+
+bool ContentBrowser::tabMenu(HWND tab, POINT point, const WinTheme& style)
+{
+    for (int i = 0; i < 3; ++i) {
+        if (!tab || tab != tabs[i]) continue;
+        selectTab(IDC_MODELS + i);
+        if (point.x == -1 && point.y == -1) {
+            RECT bounds{};
+            GetWindowRect(tab, &bounds);
+            point = {bounds.left, bounds.bottom};
+        }
+        contextMenu(point, style);
+        return true;
+    }
+    return false;
+}
+
 bool ContentBrowser::create(HWND body, int dpi)
 {
     list = body;
     frame = GetParent(list);
-    constexpr const wchar_t* names[] = {L"Models", L"Textures", L"Particles"};
+    tree = CreateWindowExW(0, WC_TREEVIEWW, L"Asset folders",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | TVS_HASBUTTONS | TVS_LINESATROOT |
+        TVS_SHOWSELALWAYS | TVS_FULLROWSELECT | TVS_DISABLEDRAGDROP,
+        0, 0, 0, 0, frame, reinterpret_cast<HMENU>(INT_PTR(IDC_FOLDER_TREE)), GetModuleHandleW(nullptr), nullptr);
+    if (!tree) return false;
+    TreeView_SetUnicodeFormat(tree, TRUE);
+    TreeView_SetExtendedStyle(tree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
     for (int i = 0; i < 3; ++i) {
         tabs[i] = CreateWindowExW(0, WC_BUTTONW, names[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
                                   0, 0, 0, 0, frame, reinterpret_cast<HMENU>(INT_PTR(IDC_MODELS + i)),
@@ -26,6 +207,7 @@ bool ContentBrowser::create(HWND body, int dpi)
     }
     ListView_SetExtendedListViewStyle(list, LVS_EX_DOUBLEBUFFER);
     resizeIcons(dpi);
+    if (icons) rebuildTree();
     return icons != nullptr;
 }
 
@@ -38,11 +220,31 @@ void ContentBrowser::place(HWND heading, int top, int width, int height, int hea
         const int x = width * i / 3;
         MoveWindow(tabs[i], x, top + header, width * (i + 1) / 3 - x, row, TRUE);
     }
-    MoveWindow(list, 0, top + header + row, width, height - header - row, TRUE);
+    const int availableHeight = height - header - row;
+    const int folders = std::min(availableHeight / 3, pixels(184, dpi));
+    const int gap = std::min(pixels(2, dpi), availableHeight - folders);
+    MoveWindow(tree, 0, top + header + row, width, folders, TRUE);
+    MoveWindow(list, 0, top + header + row + folders + gap, width, availableHeight - folders - gap, TRUE);
 }
 
 void ContentBrowser::resizeIcons(int dpi)
 {
+    TreeView_SetItemHeight(tree, pixels(23, dpi));
+    const int small = pixels(16, dpi);
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    SHFILEINFOW info{};
+    if (SHGetFileInfoW(L"Folder", FILE_ATTRIBUTE_DIRECTORY, &info, sizeof(info),
+                       SHGFI_USEFILEATTRIBUTES | SHGFI_ICON | SHGFI_SMALLICON)) {
+        auto images = ImageList_Create(small, small, ILC_COLOR32 | ILC_MASK, 1, 1);
+        if (images) {
+            ImageList_AddIcon(images, info.hIcon);
+            TreeView_SetImageList(tree, images, TVSIL_NORMAL);
+            if (folderIcons) ImageList_Destroy(folderIcons);
+            folderIcons = images;
+        }
+        DestroyIcon(info.hIcon);
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
     const int size = pixels(96, dpi);
     auto next = ImageList_Create(size, size, ILC_COLOR32, 1, 8);
     if (!next) return;
@@ -56,6 +258,11 @@ void ContentBrowser::resizeIcons(int dpi)
 
 void ContentBrowser::destroy()
 {
+    if (folderIcons) {
+        TreeView_SetImageList(tree, nullptr, TVSIL_NORMAL);
+        ImageList_Destroy(folderIcons);
+        folderIcons = nullptr;
+    }
     if (!icons) return;
     KillTimer(frame, previewTimer);
     ListView_SetImageList(list, nullptr, LVSIL_NORMAL);
@@ -65,10 +272,9 @@ void ContentBrowser::destroy()
 
 void ContentBrowser::selectTab(int id)
 {
-    if (active == UINT(id)) return;
     active = id;
     for (HWND tab : tabs) InvalidateRect(tab, nullptr, FALSE);
-    refresh();
+    rebuildTree();
 }
 
 void ContentBrowser::refresh(const fs::path& select)
@@ -78,9 +284,9 @@ void ContentBrowser::refresh(const fs::path& select)
     ImageList_RemoveAll(icons);
     files.clear();
     pending = 0;
-    if (active != IDC_MODELS) return;
+    if (root.empty() || active != IDC_MODELS) return;
     try {
-        files = tykal::listModels(assetsDirectory() / "models");
+        files = tykal::listModels(tykal::assetPath(root, current()));
         for (size_t i = 0; i < files.size(); ++i) {
             auto name = files[i].stem().wstring();
             LVITEMW item{};
@@ -149,12 +355,13 @@ void ContentBrowser::nextPreview()
 
 void ContentBrowser::contextMenu(POINT point, const WinTheme& style)
 {
-    if (active != IDC_MODELS) return;
-    LVHITTESTINFO hit{};
-    hit.pt = point;
-    if (ListView_HitTest(list, &hit) >= 0) return;
-    ClientToScreen(list, &point);
-    if (!style.modelPopup(frame, point)) return;
+    if (root.empty()) return;
+    const UINT command = style.browserPopup(frame, point, active == IDC_MODELS);
+    if (command == IDM_NEW_FOLDER) {
+        newFolder();
+        return;
+    }
+    if (command != IDM_MODEL_IMPORT) return;
 
     std::wstring path(32768, L'\0');
     OPENFILENAMEW dialog{};
@@ -171,7 +378,7 @@ void ContentBrowser::contextMenu(POINT point, const WinTheme& style)
     }
     const fs::path source(path.c_str());
     try {
-        refresh(tykal::importModel(source, assetsDirectory() / "models"));
+        refresh(tykal::importModel(source, tykal::assetPath(root, current())));
     } catch (const std::exception& error) {
         showError(frame, source, error);
     }

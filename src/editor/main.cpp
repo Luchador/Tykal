@@ -140,11 +140,11 @@ struct Editor
             return SDL_SetError("Could not create the editor panels (Windows error %lu).", GetLastError());
         }
 
+        if (!content.create(browser.body, dpi)) return SDL_SetError("Cannot create the Content Browser.");
         style.initialize(frame);
-        style.apply(frame, browser.body, outliner.body, properties.body);
+        style.apply(frame, browser.body, outliner.body, properties.body, content.folderTree());
 
         if (!toolbar.create(frame)) return SDL_SetError("Cannot create the transform toolbar.");
-        if (!content.create(browser.body, dpi)) return SDL_SetError("Cannot create the Content Browser.");
 
         viewport = CreateWindowExW(0, viewportClass, L"Viewport", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
                                    0, 0, 1, 1, frame, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -319,7 +319,8 @@ struct Editor
             return true;
         }
         if (msg.message == WM_KEYDOWN && (msg.hwnd == viewport || msg.hwnd == outliner.body ||
-            msg.hwnd == browser.body || msg.hwnd == frame || msg.hwnd == properties.body) &&
+            msg.hwnd == browser.body || msg.hwnd == content.folderTree() ||
+            msg.hwnd == frame || msg.hwnd == properties.body) &&
             !(GetKeyState(VK_RBUTTON) & 0x8000) && !(GetKeyState(VK_CONTROL) & 0x8000) &&
             !(GetKeyState(VK_MENU) & 0x8000) &&
             (msg.wParam == 'W' || msg.wParam == 'E' || msg.wParam == 'R')) {
@@ -401,7 +402,7 @@ struct Editor
         };
         std::map<std::filesystem::path, int> counts;
         for (const auto& model : scene.instances()) {
-            auto label = model.filename.stem().wstring();
+            auto label = (model.filename.parent_path() / model.filename.stem()).generic_wstring();
             const int count = ++counts[model.filename];
             if (count > 1) label += L" (" + std::to_wstring(count) + L")";
             if (!scene.mesh(model.filename)) label += L" [unavailable]";
@@ -554,6 +555,8 @@ struct Editor
     {
         switch (message) {
         case WM_CONTEXTMENU:
+            if (content.tabMenu(reinterpret_cast<HWND>(wParam),
+                                {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}, style)) return 0;
             if (reinterpret_cast<HWND>(wParam) == viewport && !axisDrag && dragging.empty()) {
                 createAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
                 return 0;
@@ -585,7 +588,7 @@ struct Editor
             updateDpi(HIWORD(wParam));
             if (viewport) content.resizeIcons(dpi);
             if (viewport) {
-                style.apply(frame, browser.body, outliner.body, properties.body);
+                style.apply(frame, browser.body, outliner.body, properties.body, content.folderTree());
             }
             const RECT& rect = *reinterpret_cast<const RECT*>(lParam);
             SetWindowPos(frame, nullptr, rect.left, rect.top, rect.right - rect.left,
@@ -602,7 +605,7 @@ struct Editor
         case WM_SYSCOLORCHANGE:
         case WM_THEMECHANGED:
             if (viewport) {
-                style.apply(frame, browser.body, outliner.body, properties.body);
+                style.apply(frame, browser.body, outliner.body, properties.body, content.folderTree());
             }
             break;
         case WM_NCPAINT:
@@ -766,6 +769,7 @@ struct Editor
                 bindSelection();
                 return 0;
             }
+            if (header->hwndFrom == content.folderTree()) return content.treeNotify(header, style);
             if (header->hwndFrom == browser.body && header->code == LVN_BEGINDRAG) {
                 const auto file = content.dragSource(reinterpret_cast<NMLISTVIEW*>(lParam)->iItem);
                 if (!file.empty()) {
@@ -776,7 +780,9 @@ struct Editor
                 return 0;
             }
             if (header->hwndFrom == browser.body && header->code == NM_RCLICK) {
-                content.contextMenu(reinterpret_cast<NMITEMACTIVATE*>(lParam)->ptAction, style);
+                auto point = reinterpret_cast<NMITEMACTIVATE*>(lParam)->ptAction;
+                ClientToScreen(browser.body, &point);
+                content.contextMenu(point, style);
                 return TRUE;
             }
             break;

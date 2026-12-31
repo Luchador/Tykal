@@ -18,6 +18,9 @@ public:
     void place(HWND heading, int top, int width, int height, int header, int dpi);
     void resizeIcons(int dpi);
     void selectTab(int id);
+    HWND folderTree() const { return tree; }
+    LRESULT treeNotify(const NMHDR* header, const WinTheme& style);
+    bool tabMenu(HWND tab, POINT point, const WinTheme& style);
     bool selected(UINT id) const { return id == active; }
     void contextMenu(POINT point, const WinTheme& style);
     std::filesystem::path dragSource(int index) const;
@@ -27,6 +30,12 @@ public:
 private:
     HWND frame = nullptr;
     HWND list = nullptr;
+    HWND tree = nullptr;
+    HIMAGELIST folderIcons = nullptr;
+    std::filesystem::path root;
+    std::filesystem::path selectedFolders[3];
+    std::vector<std::filesystem::path> paths;
+    bool rebuilding = false;
     HWND tabs[3]{};
     UINT active = IDC_MODELS;
     HIMAGELIST icons = nullptr;
@@ -34,6 +43,11 @@ private:
     std::vector<std::filesystem::path> files;
     size_t pending = 0;
 
+    std::filesystem::path& current() { return selectedFolders[active - IDC_MODELS]; }
+    void rebuildTree();
+    HTREEITEM insertFolder(HTREEITEM parent, const std::filesystem::path& path);
+    void populate(HTREEITEM parent, const std::filesystem::path& path);
+    void newFolder();
     void refresh(const std::filesystem::path& select = {});
     int thumbnail(const std::filesystem::path& file);
 };

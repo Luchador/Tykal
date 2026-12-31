@@ -1,3 +1,4 @@
+#include "common/AssetFolders.h"
 #include "Scene.h"
 #include "Gizmo.h"
 #include <stdexcept>
@@ -21,11 +22,13 @@ static std::shared_ptr<const tykal::Model> loadMesh(const fs::path& file)
     return std::make_shared<tykal::Model>(tykal::readModel(file));
 }
 
-void Scene::add(const fs::path& file, tykal::math::Vec3 position)
+void Scene::add(const fs::path& file, tykal::math::Vec3 position, const fs::path& modelRoot)
 {
     if (drag) throw std::logic_error("Finish moving the current model first.");
-    const auto name = file.filename();
-    if (!mesh(name)) meshes.insert_or_assign(name, loadMesh(file));
+    const auto name = file.lexically_relative(modelRoot);
+    if (name.empty()) throw std::runtime_error("Model is outside the Models folder.");
+    const auto source = tykal::assetPath(modelRoot, name);
+    if (!mesh(name)) meshes.insert_or_assign(name, loadMesh(source));
     placed.push_back({name, position});
     record(Edit{int(placed.size() - 1), std::nullopt, placed.back(), meshes.at(name)});
 }
@@ -368,7 +371,7 @@ void Scene::load(const fs::path& directory, Instances models, std::vector<tykal:
         auto [entry, inserted] = next.meshes.try_emplace(model.filename);
         if (!inserted) continue;
         try {
-            entry->second = loadMesh(directory / model.filename);
+            entry->second = loadMesh(tykal::assetPath(directory, model.filename));
         } catch (const std::runtime_error&) {
             // Keep unresolved references in the outliner and on subsequent saves.
         }

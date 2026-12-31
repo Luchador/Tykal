@@ -31,7 +31,8 @@ public:
     using Instances = std::vector<tykal::ModelInstance>;
     const Instances& instances() const { return placed; }
     const tykal::Model* mesh(const std::filesystem::path& name) const;
-    void add(const std::filesystem::path& file, tykal::math::Vec3 position);
+    void add(const std::filesystem::path& file, tykal::math::Vec3 position,
+             const std::filesystem::path& modelRoot);
     using Pose = tykal::ObjectTransform;
     const Pose* pose(int index) const;
     std::optional<Pose> pivot(const std::vector<int>& indices) const;
