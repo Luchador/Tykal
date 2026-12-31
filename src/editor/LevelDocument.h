@@ -11,6 +11,8 @@ class LevelDocument
 {
 public:
     const Scene& scene() const { return current; }
+    int createLight(const tykal::Light& light) { return current.createLight(light); }
+    bool setLighting(int index, Vec3 color, double intensity) { return current.setLighting(index, color, intensity); }
     int createGeometry(const tykal::Primitive& p) { return current.createGeometry(p); }
     bool refineGeometry(int index, const tykal::Primitive& p) { return current.refineGeometry(index, p); }
     int beginDrag(const std::vector<int>& indices, bool duplicate) { return current.beginDrag(indices, duplicate); }

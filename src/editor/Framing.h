@@ -18,6 +18,14 @@ inline std::optional<Camera> frameSelection(const Scene& scene, const std::vecto
         for (int index : indices) {
             const auto* pose = scene.pose(index);
             if (!pose) continue;
+            if (scene.light(index)) {
+                // Give a constant-pixel sprite a little world space for framing.
+                for (auto axis : {tykal::math::axisX, tykal::math::axisY, tykal::math::axisZ}) {
+                    include(pose->position + axis * 0.5);
+                    include(pose->position - axis * 0.5);
+                }
+                continue;
+            }
             const tykal::math::Transform transform(pose->position, pose->rotationDegrees, pose->scale, pose->shear);
             const std::vector<Vec3>* positions;
             if (size_t(index) < scene.instances().size()) {

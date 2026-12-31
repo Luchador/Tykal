@@ -46,6 +46,7 @@ add_executable(TykalEditor WIN32
     src/editor/Scene.cpp
     src/editor/Scene.h
     src/editor/Framing.h
+    src/editor/Lighting.h
     src/editor/SceneRenderer.cpp
     src/editor/SceneRenderer.h
     src/editor/Rasterizer.h

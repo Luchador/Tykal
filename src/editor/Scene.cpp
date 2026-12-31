@@ -39,9 +39,41 @@ static bool sameTransform(const tykal::ObjectTransform& a, const tykal::ObjectTr
            same(a.shear, b.shear);
 }
 
+const tykal::Light* Scene::light(int index) const
+{
+    if (index < firstLight()) return nullptr;
+    const auto i = size_t(index - firstLight());
+    return i < lamps.size() ? &lamps[i] : nullptr;
+}
+
+int Scene::createLight(const tykal::Light& value)
+{
+    if (drag || !value.valid() || !tykal::canAddLight(lamps, value.type)) return -1;
+    const int i = int(lamps.size());
+    lamps.push_back(value);
+    record(LightEdit{i, std::nullopt, value});
+    return firstLight() + i;
+}
+
+bool Scene::setLighting(int index, tykal::math::Vec3 color, double intensity)
+{
+    const auto* old = light(index);
+    if (drag || !old || (tykal::math::distanceSquared(old->color, color) == 0 && old->intensity == intensity))
+        return false;
+    auto next = *old;
+    next.color = color;
+    next.intensity = intensity;
+    if (!next.valid()) return false;
+    const int i = index - firstLight();
+    record(LightEdit{i, *old, next});
+    lamps[i] = next;
+    return true;
+}
+
 const Scene::Pose* Scene::pose(int index) const
 {
     if (index < 0) return nullptr;
+    if (const auto* lamp = light(index)) return &lamp->transform;
     if (size_t(index) < placed.size()) return &placed[index];
     const auto i = size_t(index) - placed.size();
     return i < solids.size() ? &solids[i].primitive.transform : nullptr;
@@ -65,6 +97,7 @@ std::optional<Scene::Pose> Scene::pivot(const std::vector<int>& indices) const
 void Scene::assign(int index, const Pose& value)
 {
     if (size_t(index) < placed.size()) static_cast<Pose&>(placed[index]) = value;
+    else if (index >= firstLight()) lamps[index - firstLight()].transform = value;
     else solids[size_t(index) - placed.size()].primitive.transform = value;
 }
 
@@ -114,6 +147,12 @@ bool Scene::refineGeometry(int index, const tykal::Primitive& p)
 bool Scene::erase(int index)
 {
     if (drag || index < 0) return false;
+    if (const auto* lamp = light(index)) {
+        const int i = index - firstLight();
+        record(LightEdit{i, *lamp, std::nullopt});
+        lamps.erase(lamps.begin() + i);
+        return true;
+    }
     if (size_t(index) >= placed.size()) {
         const int i = index - int(placed.size());
         if (size_t(i) >= solids.size()) return false;
@@ -150,6 +189,17 @@ int Scene::replay(const Change& change, bool forward)
     if (const auto* group = std::get_if<TransformEdit>(&change)) {
         restore(*group, forward);
         return restored.back();
+    }
+    if (const auto* lamp = std::get_if<LightEdit>(&change)) {
+        const auto& target = forward ? lamp->after : lamp->before;
+        const auto it = lamps.begin() + lamp->index;
+        if (!target) {
+            lamps.erase(it);
+            return -1;
+        }
+        if (lamp->before && lamp->after) *it = *target;
+        else lamps.insert(it, *target);
+        return firstLight() + lamp->index;
     }
     if (const auto* shape = std::get_if<GeometryEdit>(&change)) {
         const auto& target = forward ? shape->after : shape->before;
@@ -188,12 +238,14 @@ int Scene::redo()
     return canRedo() && !drag ? replay(history[cursor++], true) : -1;
 }
 
-// Models precede shapes in the outliner. Adding models shifts every shape's
-// display index, so use the original counts to resolve all source objects.
+// Adding models shifts geometry IDs, and both shift light IDs. Resolve
+// sources against the original counts even during a mixed duplication.
 void Scene::appendCopies(const TransformEdit& edit)
 {
     for (int source : edit.sources) {
         if (size_t(source) < edit.modelCount) placed.push_back(placed[source]);
+        else if (size_t(source) >= edit.modelCount + edit.shapeCount)
+            lamps.push_back(lamps[size_t(source) - edit.modelCount - edit.shapeCount]);
         else solids.push_back(solids[size_t(source) - edit.modelCount]);
     }
 }
@@ -203,6 +255,7 @@ void Scene::restore(const TransformEdit& edit, bool forward)
     if (edit.duplicate && !forward) {
         placed.resize(edit.modelCount);
         solids.resize(edit.shapeCount);
+        lamps.resize(edit.lightCount);
     } else {
         if (edit.duplicate) appendCopies(edit);
         const auto& values = forward ? edit.after : edit.before;
@@ -224,16 +277,29 @@ int Scene::beginDrag(const std::vector<int>& indices, bool duplicate)
     edit.duplicate = duplicate;
     edit.modelCount = placed.size();
     edit.shapeCount = solids.size();
+    edit.lightCount = lamps.size();
     int nextModel = int(placed.size());
     int nextShape = nextModel + int(solids.size());
+    int nextLight = firstLight() + int(lamps.size());
     if (duplicate) {
-        for (int i : indices) if (i < int(placed.size())) ++nextShape;
+        auto prospective = lamps;
+        for (int i : indices) {
+            if (const auto* lamp = light(i)) {
+                if (!tykal::canAddLight(prospective, lamp->type)) return -1;
+                prospective.push_back(*lamp);
+            } else {
+                if (i < int(placed.size())) ++nextShape;
+                ++nextLight;
+            }
+        }
     }
     for (int i : indices) {
         const auto* original = pose(i);
         if (!original) return -1;
         edit.before.push_back(*original);
-        edit.targets.push_back(!duplicate ? i : size_t(i) < placed.size() ? nextModel++ : nextShape++);
+        if (!duplicate) edit.targets.push_back(i);
+        else if (i >= firstLight()) edit.targets.push_back(nextLight++);
+        else edit.targets.push_back(size_t(i) < placed.size() ? nextModel++ : nextShape++);
     }
     if (duplicate) appendCopies(edit);
     restored = edit.targets;
@@ -250,8 +316,15 @@ bool Scene::updateDrag(GizmoDrag& gesture, tykal::math::Vec2 mouse)
     bool changedAny = false;
     for (size_t i = 0; i < edit.targets.size(); ++i) {
         const auto& current = *pose(edit.targets[i]);
-        const auto next = edit.targets.size() == 1 ? pivotResult :
+        auto next = edit.targets.size() == 1 ? pivotResult :
             gesture.member(edit.before[i], current.rotationDegrees, pivotResult);
+        // A group can move the sprite, but a global light has no physical size.
+        if (const auto* lamp = light(edit.targets[i])) {
+            next.scale = {1, 1, 1};
+            next.shear = {};
+            if (gesture.gizmo.mode != GizmoMode::Rotate || lamp->type == tykal::LightType::Ambient)
+                next.rotationDegrees = edit.before[i].rotationDegrees;
+        }
         if (!next.validTransform()) return false;
         edit.after.push_back(next);
         if (!sameTransform(current, next)) changedAny = true;
@@ -284,9 +357,12 @@ int Scene::endDrag(bool accept)
     return restored.back();
 }
 
-void Scene::load(const fs::path& directory, Instances models, std::vector<tykal::Primitive> shapes)
+void Scene::load(const fs::path& directory, Instances models, std::vector<tykal::Primitive> shapes,
+                 std::vector<tykal::Light> lights)
 {
+    if (!tykal::validLights(lights)) throw std::runtime_error("Invalid scene lights.");
     Scene next;
+    next.lamps = std::move(lights);
     for (const auto& p : shapes) next.solids.push_back({p, tykal::buildLocalSurface(p)});
     for (const auto& model : models) {
         auto [entry, inserted] = next.meshes.try_emplace(model.filename);

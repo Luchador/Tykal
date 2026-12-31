@@ -134,6 +134,35 @@ void test(const fs::path& root)
           math::distance(oldShape.transform.scale, {1, 1, 1}) == 0, "Version 5 base-to-centre conversion");
     std::ofstream(path) << "TYKAL_LEVEL 6\neditor_camera 0 0 0 0 0\nmodels 0\ngeometry 1\nprimitive 1 4 5 6 2 1 32 16";
     expectError([&] { readLevel(path); });
+    {
+        Light sun;
+        sun.transform.position = {1, 2, 3};
+        sun.transform.rotationDegrees = {-24, 56, 90};
+        sun.color = {220, 0, 89};
+        sun.intensity = 1.25;
+        Light sky;
+        sky.type = LightType::Ambient;
+        auto lit = mixed;
+        lit.lights = {sun, sky, sun};
+        writeLevel(path, lit, SaveMode::Replace);
+        const auto loaded = readLevel(path);
+        check(loaded.geometry.size() == 6 && loaded.models.size() == 2 && loaded.lights.size() == 3 &&
+              loaded.lights[1].type == LightType::Ambient && loaded.lights[0].intensity == 1.25 &&
+              math::distance(loaded.lights[0].transform.rotationDegrees, sun.transform.rotationDegrees) == 0 &&
+              math::distance(loaded.lights[2].color, sun.color) == 0, "Mixed lighting round-trip");
+        lit.geometry.clear();
+        lit.models.clear();
+        writeLevel(path, lit, SaveMode::Replace);
+        check(readLevel(path).lights.at(0).transform.position.z == 3, "Lights-only round-trip");
+        lit.lights = {sun, sun, sun};
+        expectError([&] { writeLevel(path, lit, SaveMode::Replace); });
+        for (auto text : {"4", "1\\nambient 0 0 0 0 0 0 0 256 0 1",
+                          "1\\ndirectional 0 0 0 0 0 0 1 1 1 -1",
+                          "2\\nambient 0 0 0 0 0 0 1 1 1 1\\nambient 0 0 0 0 0 0 1 1 1 1"}) {
+            std::ofstream(path) << "TYKAL_LEVEL 7\\neditor_camera 0 0 0 0 0\\nmodels 0\\ngeometry 0\\nlights " << text;
+            expectError([&] { readLevel(path); });
+        }
+    }
     for (const char* record : {"6 0 0 0 1 1 32 16", "2 0 0 0 1 1 2 4", "3 0 0 0 1 1 32 999", "0 1"}) {
         std::ofstream(path) << "TYKAL_LEVEL 5\neditor_camera 0 0 0 0 0\nmodels 0\ngeometry 1\nprimitive " << record;
         expectError([&] { readLevel(path); });

@@ -21,7 +21,7 @@ public:
     void commit();
     void refreshTransform()
     {
-        for (int i = 0; i < 9; ++i) format(i);
+        for (int i = 0; i < fieldCount; ++i) format(i);
     }
     bool handleKey(const MSG& msg);
 
@@ -31,7 +31,12 @@ private:
     const WinTheme& style;
     const TransformSettings& grid;
     HWND panel = nullptr;
-    std::array<HWND, 9> fields{};
+    static constexpr int fieldCount = 10;
+    bool visible(int field) const;
+    int row(int field) const;
+    RECT swatch{};
+    void chooseColor();
+    std::array<HWND, fieldCount> fields{};
     HFONT font = nullptr;
     int dpi = 96;
     int selected = -1;

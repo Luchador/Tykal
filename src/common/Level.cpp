@@ -28,6 +28,7 @@ void validate(const Level& level)
     for (const auto& primitive : level.geometry) {
         if (!primitive.valid()) throw std::runtime_error("Invalid level geometry.");
     }
+    if (!validLights(level.lights)) throw std::runtime_error("Invalid light settings or too many lights.");
     for (const auto& instance : level.models) {
         const auto& name = instance.filename;
         const auto text = name.u8string();
@@ -86,7 +87,7 @@ Level readLevel(const fs::path& file)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version < 1 || version > 6) throw std::runtime_error("Unsupported level format version.");
+    if (version < 1 || version > 7) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
@@ -144,6 +145,23 @@ Level readLevel(const fs::path& file)
             result.geometry.push_back(p);
         }
     }
+    if (version >= 7) {
+        size_t count;
+        if (!(input >> std::setw(32) >> tag >> count) || tag != "lights" || count > 3)
+            throw std::runtime_error("Invalid light count.");
+        for (size_t i = 0; i < count; ++i) {
+            Light light;
+            auto& p = light.transform.position;
+            auto& r = light.transform.rotationDegrees;
+            auto& c = light.color;
+            if (!(input >> std::setw(32) >> tag >> p.x >> p.y >> p.z >> r.x >> r.y >> r.z
+                        >> c.x >> c.y >> c.z >> light.intensity) ||
+                (tag != "directional" && tag != "ambient"))
+                throw std::runtime_error("Invalid light record.");
+            light.type = tag == "ambient" ? LightType::Ambient : LightType::Directional;
+            result.lights.push_back(light);
+        }
+    }
     input >> std::ws;
     if (input.bad() || !input.eof()) throw std::runtime_error("Unexpected level data.");
     validate(result);
@@ -164,11 +182,12 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
     try {
         std::ofstream out(temp, std::ios::binary);
         out.imbue(std::locale::classic());
-        const bool shear = !level.geometry.empty() || std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
+        const bool hasLights = !level.lights.empty();
+        const bool shear = hasLights || !level.geometry.empty() || std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
             return m.shear.x != 0 || m.shear.y != 0 || m.shear.z != 0;
         });
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL " << (!level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL " << (hasLights ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
         out << "models " << level.models.size() << '\n';
         for (const auto& model : level.models) {
@@ -182,7 +201,7 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
             if (shear) out << ' ' << model.shear.x << ' ' << model.shear.y << ' ' << model.shear.z;
             out << '\n';
         }
-        if (!level.geometry.empty()) {
+        if (hasLights || !level.geometry.empty()) {
             out << "geometry " << level.geometry.size() << '\n';
             for (const auto& p : level.geometry) {
                 const auto& t = p.transform;
@@ -191,6 +210,17 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
                     << p.rings << ' ' << t.rotationDegrees.x << ' ' << t.rotationDegrees.y << ' '
                     << t.rotationDegrees.z << ' ' << t.scale.x << ' ' << t.scale.y << ' ' << t.scale.z
                     << ' ' << t.shear.x << ' ' << t.shear.y << ' ' << t.shear.z << '\n';
+            }
+        }
+        if (hasLights) {
+            out << "lights " << level.lights.size() << '\n';
+            for (const auto& light : level.lights) {
+                const auto& p = light.transform.position;
+                const auto& r = light.transform.rotationDegrees;
+                const auto& c = light.color;
+                out << (light.type == LightType::Ambient ? "ambient " : "directional ")
+                    << p.x << ' ' << p.y << ' ' << p.z << ' ' << r.x << ' ' << r.y << ' ' << r.z << ' '
+                    << c.x << ' ' << c.y << ' ' << c.z << ' ' << light.intensity << '\n';
             }
         }
         out.close();

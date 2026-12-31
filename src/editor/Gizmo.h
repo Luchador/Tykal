@@ -12,6 +12,12 @@ namespace editor
 {
 enum class GizmoMode { Translate, Rotate, Scale };
 
+inline bool supportsGizmo(const tykal::Light* light, GizmoMode mode)
+{
+    return !light || mode == GizmoMode::Translate ||
+           (mode == GizmoMode::Rotate && light->type == tykal::LightType::Directional);
+}
+
 struct Gizmo
 {
     using Vec2 = tykal::math::Vec2;

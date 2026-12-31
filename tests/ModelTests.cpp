@@ -1,3 +1,4 @@
+#include "editor/Lighting.h"
 #include "editor/Gizmo.h"
 #include "editor/Framing.h"
 #include "editor/Selection.h"
@@ -340,6 +341,44 @@ void test(const fs::path& root)
         check(group.pose(3)->scale.y == 4 && group.pose(2)->scale.y == 1, "Scale one shape");
         group.undo();
         check(group.pose(3)->scale.y == 2, "Undo one shape");
+    }
+
+    {
+        using namespace editor;
+        using namespace tykal::math;
+        Scene lit;
+        const auto fallback = Lighting(lit.lights()).shade(axisY);
+        tykal::Light sun, sky;
+        sky.type = tykal::LightType::Ambient;
+        check(lit.createLight(sun) == 0 && lit.setLighting(0, {200, 0, 0}, 0.5), "Add and tint sun");
+        check(distance(Lighting(lit.lights()).shade(axisY), {100, 0, 0}) == 0, "Replace default");
+        lit.undo();
+        check(lit.light(0)->intensity == 1, "Undo lighting");
+        lit.redo();
+        check(frameSelection(lit, {0}, Camera{}, 800, 600).has_value(), "Frame light");
+        const Gizmo turn(Camera{}.projection(800, 600), {}, 1, GizmoMode::Rotate);
+        GizmoDrag spin{turn, turn.center + turn.rings[0].point(0), *lit.pose(0), 0};
+        lit.beginDrag(0);
+        lit.updateDrag(spin, turn.center + turn.rings[0].point(24));
+        lit.endDrag(true);
+        check(length(Lighting(lit.lights()).shade(axisY)) < 1e-8, "Rotate sun");
+        lit.undo();
+        sky.color = {0, 40, 20};
+        check(lit.createLight(sky) == 1 && lit.createLight(sky) < 0 && lit.beginDrag(1, true) < 0,
+              "Ambient cap");
+        check(lit.createLight(sun) == 2 && lit.createLight(sun) < 0 && lit.beginDrag(0, true) < 0,
+              "Directional cap");
+        check(distance(Lighting(lit.lights()).shade(axisY), {355, 295, 275}) == 0 &&
+              distance(Lighting(lit.lights()).shade(-axisY), sky.color) == 0, "Additive lighting");
+        lit.erase(2);
+        lit.erase(1);
+        lit.erase(0);
+        check(distance(Lighting(lit.lights()).shade(axisY), fallback) == 0, "Restore default");
+        lit.undo();
+        lit.createGeometry({tykal::Shape::Cube, {}});
+        check(lit.beginDrag({1, 0}, true) == 1 && lit.light(3) && lit.light(2), "Mixed light copy");
+        lit.endDrag(false);
+        check(lit.light(1) && !lit.pose(2), "Cancel mixed light copy");
     }
 
     std::vector<double> depth(16);

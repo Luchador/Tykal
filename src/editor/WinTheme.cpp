@@ -165,16 +165,22 @@ void WinTheme::initialize(HWND frame)
 
     viewportMenu = CreatePopupMenu();
     HMENU shapes = CreatePopupMenu();
-    AppendMenuW(viewportMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(shapes), L"&Create");
+    AppendMenuW(viewportMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(shapes), L"&Geometry");
     constexpr const wchar_t* items[] = {L"&Plane", L"C&ube", L"&Sphere", L"C&ylinder", L"C&ircle", L"C&one"};
     int id = 1;
     for (auto label : items) AppendMenuW(shapes, MF_STRING, id++, label);
+    HMENU lights = CreatePopupMenu();
+    AppendMenuW(viewportMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(lights), L"&Lights");
+    AppendMenuW(lights, MF_STRING, id++, L"&Directional Light");
+    AppendMenuW(lights, MF_STRING, id++, L"&Ambient Light");
     registerMenu(viewportMenu, false);
 }
 
-int WinTheme::creationPopup(HWND frame, POINT point) const
+int WinTheme::creationPopup(HWND frame, POINT point, bool directional, bool ambient) const
 {
-    // The menu returns a one-based shape number, or zero on cancellation.
+    HMENU lights = GetSubMenu(viewportMenu, 1);
+    EnableMenuItem(lights, 0, MF_BYPOSITION | (directional ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(lights, 1, MF_BYPOSITION | (ambient ? MF_ENABLED : MF_GRAYED));
     return TrackPopupMenuEx(viewportMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                             point.x, point.y, frame, nullptr) - 1;
 }
@@ -387,6 +393,7 @@ LRESULT WinTheme::menuKey(HMENU menu, wchar_t key) const
 {
     for (const Entry& entry : entries) {
         if (entry.menu != menu) continue;
+        if (GetMenuState(menu, entry.position, MF_BYPOSITION) & (MF_GRAYED | MF_DISABLED)) continue;
         const auto marker = entry.label.find(L'&');
         if (marker != std::wstring::npos && marker + 1 < entry.label.size() &&
             std::towupper(entry.label[marker + 1]) == std::towupper(key)) {

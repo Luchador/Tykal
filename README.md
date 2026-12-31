@@ -17,9 +17,18 @@ In Blender, export with **+Y Up** and mesh compression disabled. Embed all image
 
 **Textures** and **Particles** are empty for now.
 
+## Lighting a level
+
+Right-click the viewport and open **Lights**. Adding the first light replaces the default preview lighting for both models and geometry. Delete the last light to restore it. Each level supports two directional lights and one ambient light.
+
+- **Directional Light** starts white at intensity 1. The arrow on its sun icon shows the direction the rays travel. Drag the rotation rings (**E**) to aim it. At zero rotation it shines straight down along negative Y.
+- **Ambient Light** starts white at intensity 0.35. It adds the same amount of light to every surface. Use it to brighten areas facing away from a directional light.
+
+Click a sprite or its Scene Outliner entry. In Properties, click the color swatch to open the Windows picker or enter integer RGB values from 0 to 255. Intensity accepts nonnegative numbers. Zero turns off that light's contribution. **W** moves the sprite without changing illumination. Both lights affect the whole level. Light edits support undo and redo.
+
 ## Creating level geometry
 
-Right-click in the viewport and choose **Create**. Right-drag still looks around. Moving the camera or adjusting its speed while holding the right button suppresses the menu.
+Right-click in the viewport and choose **Geometry**. Right-drag still looks around. Moving the camera or adjusting its speed while holding the right button suppresses the menu.
 
 The click places the centre of the footprint on the Y = 0 plane, using the same snapping and five-metre fallback as a model drop. Solids extend upward along Y. The new shape is immediately selected in the Scene Outliner and outlined in amber.
 
@@ -91,7 +100,7 @@ The gizmo keeps a constant screen size. For a single selection, the Properties p
 
 Use **Edit → Undo** (**Ctrl+Z**) and **Edit → Redo** (**Ctrl+Y**) for placements, deletions, individual Properties edits and gizmo moves. An entire drag is one step. Selection and camera movement stay outside the edit history.
 
-Saving keeps the history. Making a new edit after undo clears the redo steps. Creating or opening a level starts a fresh history. The level stores the resulting placements, transforms and level geometry. Undo history stays in memory.
+Saving keeps the history. Making a new edit after undo clears the redo steps. Creating or opening a level starts a fresh history. The level stores the resulting placements, transforms, level geometry and lights. Undo history stays in memory.
 
 ## Editing an object's transform
 
@@ -119,9 +128,9 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-Levels with geometry now use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
+Levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Levels with geometry and no lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 6. Levels without geometry use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 7. Levels without geometry or lights use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the filename relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3

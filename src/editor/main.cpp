@@ -230,6 +230,7 @@ struct Editor
 
     Gizmo gizmo() const
     {
+        if (!supportsGizmo(document.scene().light(selectedIndex()), mode)) return {};
         const auto pivot = document.scene().pivot(objects.indices());
         RECT area{};
         if (!pivot || !GetClientRect(viewport, &area) || !area.right || !area.bottom) return {};
@@ -269,7 +270,8 @@ struct Editor
         axisDrag.reset();
         const int selection = toggle ? -1 : document.endDrag(accept);
         if (GetCapture() == frame) ReleaseCapture();
-        if (rows.size() != document.scene().instances().size() + document.scene().geometry().size())
+        if (rows.size() != document.scene().instances().size() +
+                           document.scene().geometry().size() + document.scene().lights().size())
             refreshOutliner(selection, true);
         if (accept && toggle && *toggle >= 0) selectObject(*toggle, true);
         hotAxis = -1;
@@ -411,6 +413,12 @@ struct Editor
             auto label = std::wstring(shapeNames[type]) + L" " + std::to_wstring(++numbers[type]);
             appendRow(label);
         }
+        int suns = 0;
+        for (const auto& light : scene.lights()) {
+            std::wstring label = light.type == tykal::LightType::Ambient ?
+                L"Ambient Light" : L"Directional Light " + std::to_wstring(++suns);
+            appendRow(label);
+        }
         if (restoreGroup && !scene.restoredSelection().empty()) {
             objects.select(-1);
             for (int index : scene.restoredSelection()) objects.select(index, true);
@@ -426,11 +434,32 @@ struct Editor
         RECT area{};
         ScreenToClient(viewport, &local);
         if (!GetClientRect(viewport, &area) || !PtInRect(&area, local)) return;
-        const int choice = style.creationPopup(frame, point);
-        if (choice < 0 || choice >= int(tykal::Shape::Count)) return;
-        const auto type = static_cast<tykal::Shape>(choice);
+        const auto& lights = document.scene().lights();
+        const int choice = style.creationPopup(frame, point,
+            tykal::canAddLight(lights, tykal::LightType::Directional),
+            tykal::canAddLight(lights, tykal::LightType::Ambient));
+        if (choice < 0) return;
         const auto projection = navigation.camera.projection(area.right, area.bottom);
         const auto base = toolbar.settings.placement(projection.dropPosition(local.x, local.y));
+        if (choice >= int(tykal::Shape::Count)) {
+            const bool directional = choice == int(tykal::Shape::Count);
+            tykal::Light light;
+            light.transform.position = base;
+            if (directional) {
+                light.transform.rotationDegrees = {30, 0, 20};
+            } else {
+                light.type = tykal::LightType::Ambient;
+                light.intensity = 0.35;
+            }
+            const int created = document.createLight(light);
+            if (created >= 0) {
+                mode = directional ? GizmoMode::Rotate : GizmoMode::Translate;
+                refreshOutliner(created);
+                SetFocus(viewport);
+            }
+            return;
+        }
+        const auto type = static_cast<tykal::Shape>(choice);
         const tykal::Primitive p{type, base, type >= tykal::Shape::Sphere ? 0.5 : 1.0};
         const int index = document.createGeometry(p);
         if (index < 0) return;

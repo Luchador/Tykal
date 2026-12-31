@@ -18,7 +18,44 @@ struct ModelInstance : ObjectTransform
         : ObjectTransform{origin, angles, factors, skew}, filename(file) {}
 };
 
-// Source format v3, v4 with shear, or v5/v6 with level geometry. Positions are in metres. Camera angles are in radians.
+enum class LightType { Directional, Ambient };
+
+struct Light
+{
+    LightType type = LightType::Directional;
+    ObjectTransform transform{};
+    math::Vec3 color{255, 255, 255};
+    double intensity = 1;
+
+    bool valid() const
+    {
+        const auto channel = [](double c) { return c >= 0 && c <= 255 && std::floor(c) == c; };
+        return (type == LightType::Directional || type == LightType::Ambient) &&
+               transform.validTransform() && channel(color.x) && channel(color.y) && channel(color.z) &&
+               std::isfinite(intensity) && intensity >= 0;
+    }
+};
+
+inline bool canAddLight(const std::vector<Light>& lights, LightType type)
+{
+    int count = 0;
+    for (const auto& light : lights) if (light.type == type) ++count;
+    return count < (type == LightType::Directional ? 2 : 1);
+}
+
+inline bool validLights(const std::vector<Light>& lights)
+{
+    if (lights.size() > 3) return false;
+    int directional = 0, ambient = 0;
+    for (const auto& light : lights) {
+        if (!light.valid()) return false;
+        if (light.type == LightType::Directional) ++directional;
+        else ++ambient;
+    }
+    return directional <= 2 && ambient <= 1;
+}
+
+// Source format v3, v4 with shear, v5/v6 with geometry, or v7 with lights. Positions are in metres. Camera angles are in radians.
 struct Level
 {
     math::Vec3 editorEye;
@@ -26,6 +63,7 @@ struct Level
     double editorPitch = 0;
     std::vector<ModelInstance> models{};
     std::vector<Primitive> geometry{};
+    std::vector<Light> lights{};
 };
 
 std::wstring levelFilename(std::wstring name);
