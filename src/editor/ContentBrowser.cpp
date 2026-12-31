@@ -213,16 +213,16 @@ bool ContentBrowser::create(HWND body, int dpi)
 
 void ContentBrowser::place(HWND heading, int top, int width, int height, int header, int dpi)
 {
-    header = std::min(header, height);
-    const int row = std::min(pixels(29, dpi), height - header);
+    header = (std::min)(header, height);
+    const int row = (std::min)(pixels(29, dpi), height - header);
     MoveWindow(heading, 0, top, width, header, TRUE);
     for (int i = 0; i < 3; ++i) {
         const int x = width * i / 3;
         MoveWindow(tabs[i], x, top + header, width * (i + 1) / 3 - x, row, TRUE);
     }
     const int availableHeight = height - header - row;
-    const int folders = std::min(availableHeight / 3, pixels(184, dpi));
-    const int gap = std::min(pixels(2, dpi), availableHeight - folders);
+    const int folders = (std::min)(availableHeight / 3, pixels(184, dpi));
+    const int gap = (std::min)(pixels(2, dpi), availableHeight - folders);
     MoveWindow(tree, 0, top + header + row, width, folders, TRUE);
     MoveWindow(list, 0, top + header + row + folders + gap, width, availableHeight - folders - gap, TRUE);
 }
@@ -230,12 +230,12 @@ void ContentBrowser::place(HWND heading, int top, int width, int height, int hea
 void ContentBrowser::resizeIcons(int dpi)
 {
     TreeView_SetItemHeight(tree, pixels(23, dpi));
-    const int small = pixels(16, dpi);
+    const int folderIconSize = pixels(16, dpi);
     const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     SHFILEINFOW info{};
     if (SHGetFileInfoW(L"Folder", FILE_ATTRIBUTE_DIRECTORY, &info, sizeof(info),
                        SHGFI_USEFILEATTRIBUTES | SHGFI_ICON | SHGFI_SMALLICON)) {
-        auto images = ImageList_Create(small, small, ILC_COLOR32 | ILC_MASK, 1, 1);
+        auto images = ImageList_Create(folderIconSize, folderIconSize, ILC_COLOR32 | ILC_MASK, 1, 1);
         if (images) {
             ImageList_AddIcon(images, info.hIcon);
             TreeView_SetImageList(tree, images, TVSIL_NORMAL);
