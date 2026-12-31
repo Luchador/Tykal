@@ -383,6 +383,36 @@ struct Editor
         return false;
     }
 
+    std::vector<std::wstring> modelLabels() const
+    {
+        const auto& scene = document.scene();
+        std::map<std::filesystem::path, int> counts;
+        std::vector<std::wstring> labels;
+        for (const auto& model : scene.instances()) {
+            auto label = (model.filename.parent_path() / model.filename.stem()).generic_wstring();
+            const int count = ++counts[model.filename];
+            if (count > 1) label += L" (" + std::to_wstring(count) + L")";
+            if (!scene.mesh(model.filename)) label += L" [unavailable]";
+            labels.push_back(std::move(label));
+        }
+        return labels;
+    }
+
+    void assetChanged()
+    {
+        content.refresh();
+        // Only names and availability changed. Keep the selection and edit history.
+        size_t i = 0;
+        for (auto& label : modelLabels()) {
+            TVITEMW row{};
+            row.mask = TVIF_TEXT;
+            row.hItem = rows[i++];
+            row.pszText = label.data();
+            TreeView_SetItem(outliner.body, &row);
+        }
+        navigation.dirty = true;
+    }
+
     void refreshOutliner(int selection = -1, bool restoreGroup = false)
     {
         hotAxis = -1;
@@ -400,14 +430,7 @@ struct Editor
             row.item.pszText = label.data();
             rows.push_back(TreeView_InsertItem(outliner.body, &row));
         };
-        std::map<std::filesystem::path, int> counts;
-        for (const auto& model : scene.instances()) {
-            auto label = (model.filename.parent_path() / model.filename.stem()).generic_wstring();
-            const int count = ++counts[model.filename];
-            if (count > 1) label += L" (" + std::to_wstring(count) + L")";
-            if (!scene.mesh(model.filename)) label += L" [unavailable]";
-            appendRow(label);
-        }
+        for (auto& label : modelLabels()) appendRow(label);
         int numbers[int(tykal::Shape::Count)]{};
         for (const auto& object : scene.geometry()) {
             const int type = int(object.primitive.shape);
@@ -487,6 +510,11 @@ struct Editor
     {
         const auto file = dragging;
         cancelDrop();
+        const auto folder = content.folderAt(pt, false);
+        if (!folder.empty()) {
+            if (document.moveModel(frame, file, folder)) assetChanged();
+            return;
+        }
         RECT bounds;
         if (!viewportPoint(pt, bounds)) return;
         const auto dropProjection = navigation.camera.projection(bounds.right, bounds.bottom);
@@ -682,7 +710,9 @@ struct Editor
             if (!dragging.empty()) {
                 POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 RECT bounds;
-                SetCursor(LoadCursorW(nullptr, viewportPoint(pt, bounds) ? IDC_CROSS : IDC_NO));
+                const auto folder = content.folderAt(pt, true);
+                SetCursor(LoadCursorW(nullptr, !folder.empty() ? IDC_SIZEALL :
+                                       viewportPoint(pt, bounds) ? IDC_CROSS : IDC_NO));
                 return 0;
             }
             if (active == Divider::None) {
@@ -714,6 +744,7 @@ struct Editor
             break;
         case WM_CAPTURECHANGED:
             finishGizmoDrag(false);
+            content.clearDrop();
             dragging.clear();
             active = Divider::None;
             InvalidateRect(frame, nullptr, FALSE);
@@ -726,6 +757,10 @@ struct Editor
             if (!document.confirmChanges(frame, navigation.camera)) return 0;
             break;
         case WM_TIMER:
+            if (wParam == ContentBrowser::dragTimer && !dragging.empty()) {
+                content.dragTick();
+                return 0;
+            }
             if (wParam == ContentBrowser::previewTimer) {
                 content.nextPreview();
                 return 0;
@@ -775,14 +810,19 @@ struct Editor
                 if (!file.empty()) {
                     navigation.cancel();
                     SetCapture(frame);
-                    if (GetCapture() == frame) dragging = file;
+                    if (GetCapture() == frame) {
+                        dragging = file;
+                        SetTimer(frame, ContentBrowser::dragTimer, 100, nullptr);
+                    }
                 }
                 return 0;
             }
             if (header->hwndFrom == browser.body && header->code == NM_RCLICK) {
-                auto point = reinterpret_cast<NMITEMACTIVATE*>(lParam)->ptAction;
+                const auto& click = *reinterpret_cast<NMITEMACTIVATE*>(lParam);
+                auto point = click.ptAction;
                 ClientToScreen(browser.body, &point);
-                content.contextMenu(point, style);
+                const auto file = content.contextMenu(point, style, click.iItem);
+                if (!file.empty() && document.deleteModel(frame, file)) assetChanged();
                 return TRUE;
             }
             break;

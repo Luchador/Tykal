@@ -5,6 +5,8 @@
 #include "editor/Selection.h"
 #include "editor/Scene.h"
 #include "editor/Rasterizer.h"
+#include "editor/ModelFiles.h"
+#include <iterator>
 #include "editor/ModelThumbnail.h"
 
 #include <algorithm>
@@ -52,6 +54,73 @@ void expectFailure(const fs::path& path, const fs::path& folder)
         return;
     }
     throw std::runtime_error("Unexpected import success");
+}
+
+void testAssetMove(const fs::path& assets)
+{
+    const auto models = assets / "models";
+    const auto levels = assets / "levels";
+    const fs::path from = "Room.glb";
+    const auto to = fs::u8path(u8"Props/Big \u6c34/Room.glb");
+    fs::create_directories(models / to.parent_path());
+    fs::create_directories(levels / "Extra");
+    writeTriangle(models / from);
+    const auto a = levels / "First.lvl";
+    const auto b = levels / "Extra/Second.lvl";
+    const auto read = [](const fs::path& path) {
+        std::ifstream input(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    };
+    const std::string legacy = "TYKAL_LEVEL 2\r\neditor_camera 0.000 0 0 0 0\r\nmodels 2\r\n"
+                               "model \"Room.glb\" 1 2 3\r\nmodel \"Other/Room.glb\" 7 8 9\r\n";
+    std::ofstream(a, std::ios::binary) << legacy;
+    tykal::Level saved{};
+    saved.models = {{from, {1, 2, 3}}, {from, {4, 5, 6}}};
+    saved.lights.emplace_back();
+    tykal::writeLevel(b, saved, tykal::SaveMode::Create);
+    const auto original = read(b);
+    const auto glb = read(models / from);
+    const auto expectRefusal = [&](const fs::path& destination) {
+        bool failed = false;
+        try { editor::moveModelFile(assets, from, destination); }
+        catch (const std::exception&) { failed = true; }
+        check(failed && read(a) == legacy && read(b) == original && read(models / from) == glb,
+              "Rejected move changed saved data");
+    };
+    expectRefusal("../Room.glb");
+    std::ofstream(models / to) << "Existing";
+    expectRefusal(to);
+    check(read(models / to) == "Existing", "Overwrote destination");
+    fs::remove(models / to);
+    std::ofstream(levels / "Bad.lvl") << "Bad level";
+    expectRefusal(to);
+    fs::remove(levels / "Bad.lvl");
+
+    editor::Scene live;
+    live.add(models / from, {9, 8, 7}, models);
+    live.markSaved();
+    live.add(models / from, {}, models);
+    live.undo();
+    editor::moveModelFile(assets, from, to);
+    live.moveModel(from, to);
+    check(!fs::exists(models / from) && read(models / to) == glb, "GLB not moved intact");
+    const auto updated = tykal::readLevel(b);
+    check(updated.models[0].filename == to && updated.models[1].filename == to &&
+          updated.models[0].position.x == 1 && updated.lights.size() == 1, "Saved placements changed");
+    check(!live.changed() && live.mesh(to) && !live.mesh(from) && live.instances()[0].position.x == 9,
+          "Move disrupted live scene");
+    live.redo();
+    check(live.instances()[1].filename == to && live.changed(), "Redo lost model path");
+    auto expected = legacy;
+    expected.replace(expected.find("Room.glb"), 8, to.generic_u8string());
+    check(read(a) == expected, "Legacy level changed outside the matching path");
+    editor::moveModelFile(assets, to, from);
+    check(read(a) == legacy && read(b) == original, "Move back to root");
+    live.forgetModel(to);
+    live.undo();
+    live.redo();
+    check(!live.mesh(to) && live.instances().size() == 2, "Undo resurrected deleted mesh");
+    check(live.erase(0), "Could not remove missing placement");
 }
 
 void test(const fs::path& root)
@@ -462,6 +531,7 @@ int main()
         ("tykal-models-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!fs::create_directory(root)) return 1;
     try {
+        testAssetMove(root / "MoveTest");
         test(root);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

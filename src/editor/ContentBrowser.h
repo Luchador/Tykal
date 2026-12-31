@@ -14,6 +14,7 @@ class ContentBrowser
 {
 public:
     static constexpr UINT_PTR previewTimer = 201;
+    static constexpr UINT_PTR dragTimer = 202;
     bool create(HWND body, int dpi);
     void place(HWND heading, int top, int width, int height, int header, int dpi);
     void resizeIcons(int dpi);
@@ -22,7 +23,11 @@ public:
     LRESULT treeNotify(const NMHDR* header, const WinTheme& style);
     bool tabMenu(HWND tab, POINT point, const WinTheme& style);
     bool selected(UINT id) const { return id == active; }
-    void contextMenu(POINT point, const WinTheme& style);
+    std::filesystem::path contextMenu(POINT point, const WinTheme& style, int index = -1);
+    std::filesystem::path folderAt(POINT point, bool highlight);
+    void dragTick();
+    void clearDrop();
+    void refresh(const std::filesystem::path& select = {});
     std::filesystem::path dragSource(int index) const;
     void nextPreview();
     void destroy();
@@ -31,6 +36,8 @@ private:
     HWND frame = nullptr;
     HWND list = nullptr;
     HWND tree = nullptr;
+    HTREEITEM hoveredFolder = nullptr;
+    ULONGLONG hoverStart = 0;
     HIMAGELIST folderIcons = nullptr;
     std::filesystem::path root;
     std::filesystem::path selectedFolders[3];
@@ -48,7 +55,6 @@ private:
     HTREEITEM insertFolder(HTREEITEM parent, const std::filesystem::path& path);
     void populate(HTREEITEM parent, const std::filesystem::path& path);
     void newFolder();
-    void refresh(const std::filesystem::path& select = {});
     int thumbnail(const std::filesystem::path& file);
 };
 }

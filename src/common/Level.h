@@ -68,6 +68,9 @@ struct Level
 
 std::wstring levelFilename(std::wstring name);
 Level readLevel(const std::filesystem::path& file);
+// Validate a level and edit only its matching model path tokens in the original bytes.
+bool rewriteModelReferences(std::string& bytes, const std::filesystem::path& from,
+                            const std::filesystem::path& to);
 enum class SaveMode { Create, Replace };
 void writeLevel(const std::filesystem::path& file, const Level& level, SaveMode mode);
 }

@@ -22,7 +22,7 @@ public:
     bool usesHighContrast() const { return highContrast; }
     void initialize(HWND frame);
     void apply(HWND frame, HWND browser, HWND outliner, HWND properties, HWND folders);
-    UINT browserPopup(HWND frame, POINT point, bool models) const;
+    UINT browserPopup(HWND frame, POINT point, bool models, bool onFile) const;
     int creationPopup(HWND frame, POINT point, bool directional, bool ambient) const;
     void paintTab(const DRAWITEMSTRUCT& item, bool active, int dpi) const;
     void paintHeading(const DRAWITEMSTRUCT& item, PanelIcon icon, HFONT font, int dpi) const;
@@ -45,6 +45,7 @@ private:
     std::deque<Entry> entries;
     HMENU folderMenu = nullptr;
     HMENU modelMenu = nullptr;
+    HMENU fileMenu = nullptr;
     HMENU viewportMenu = nullptr;
     HFONT menuFont = nullptr;
     HBRUSH bar = nullptr;

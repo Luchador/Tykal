@@ -92,6 +92,7 @@ void drawIcon(HDC dc, PanelIcon icon, int dpi, int y, COLORREF color)
 WinTheme::~WinTheme()
 {
     if (folderMenu) DestroyMenu(folderMenu);
+    if (fileMenu) DestroyMenu(fileMenu);
     if (modelMenu) DestroyMenu(modelMenu);
     if (viewportMenu) DestroyMenu(viewportMenu);
     if (menuFont) DeleteObject(menuFont);
@@ -162,10 +163,15 @@ void WinTheme::initialize(HWND frame)
     registerMenu(GetMenu(frame), true);
     modelMenu = CreatePopupMenu();
     folderMenu = CreatePopupMenu();
-    for (HMENU menu : {modelMenu, folderMenu})
+    fileMenu = CreatePopupMenu();
+    for (HMENU menu : {modelMenu, folderMenu, fileMenu})
         AppendMenuW(menu, MF_STRING, IDM_NEW_FOLDER, L"&New Folder");
     registerMenu(folderMenu, false);
     AppendMenuW(modelMenu, MF_STRING, IDM_MODEL_IMPORT, L"&Import Model...");
+    AppendMenuW(fileMenu, MF_STRING, IDM_MODEL_IMPORT, L"&Import Model...");
+    AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(fileMenu, MF_STRING, IDM_DELETE_MODEL_FILE, L"&Delete File...");
+    registerMenu(fileMenu, false);
     registerMenu(modelMenu, false);
 
     viewportMenu = CreatePopupMenu();
@@ -190,9 +196,9 @@ int WinTheme::creationPopup(HWND frame, POINT point, bool directional, bool ambi
                             point.x, point.y, frame, nullptr) - 1;
 }
 
-UINT WinTheme::browserPopup(HWND frame, POINT point, bool models) const
+UINT WinTheme::browserPopup(HWND frame, POINT point, bool models, bool onFile) const
 {
-    return TrackPopupMenuEx(models ? modelMenu : folderMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+    return TrackPopupMenuEx(onFile ? fileMenu : models ? modelMenu : folderMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                             point.x, point.y, frame, nullptr);
 }
 
@@ -280,6 +286,7 @@ void WinTheme::apply(HWND frame, HWND browser, HWND outliner, HWND properties, H
     info.hbrBack = highContrast ? GetSysColorBrush(COLOR_MENU) : popup;
     SetMenuInfo(GetMenu(frame), &info);
     SetMenuInfo(folderMenu, &info);
+    SetMenuInfo(fileMenu, &info);
     SetMenuInfo(modelMenu, &info);
     SetMenuInfo(viewportMenu, &info);
     info.fMask = MIM_BACKGROUND;

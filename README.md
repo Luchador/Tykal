@@ -25,6 +25,14 @@ These are real directories shared with File Explorer. Folder creation is indepen
 
 Levels store model paths relative to `assets/models`, for example `Furniture/Chairs/Oak.glb`. Existing top-level model references still work. Moving or renaming a folder in Explorer does not rewrite references in saved levels. A standalone copy outside the source tree uses the assets folder beside the executable, just like levels.
 
+### Moving and deleting model files
+
+Drag a thumbnail onto a highlighted folder in the Models tree. Hover over a branch to open it or near the top or bottom to scroll. Drop on **Models** to move the GLB back to the root. Press **Esc** to cancel. The browser stays in the source folder so you can move more files.
+
+The move updates all matching paths in saved `.lvl` files under `assets/levels`, including subdirectories. It also updates the open scene and its undo and redo history without saving other edits. A conflicting filename or an unreadable level stops the move. Use the editor for moves because changes made in File Explorer do not update references.
+
+Right-click a model thumbnail and choose **Delete File...** to delete the GLB after confirmation. Windows uses the Recycle Bin when available. Placements remain in levels as **[unavailable]** so restoring the file at the original path and reopening the level restores its appearance. To remove only a placement, select it in the viewport or Scene Outliner and press **Delete**. File moves and file deletion are outside the scene undo history.
+
 In Blender, export with **+Y Up** and mesh compression disabled. Embed all images. Previews use neutral shading and the default scene's static node transforms. They omit textures, animation, skinning and morph deformation. Draco, Meshopt and sparse position or index data are unsupported.
 
 **Textures** and **Particles** support folder organization. Asset import is currently available only in **Models**.

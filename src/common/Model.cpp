@@ -14,8 +14,6 @@ namespace tykal
 {
 namespace fs = std::filesystem;
 
-namespace
-{
 bool isGlb(const fs::path& file)
 {
     const auto ext = file.extension().u8string();
@@ -23,6 +21,8 @@ bool isGlb(const fs::path& file)
            (ext[2] == 'l' || ext[2] == 'L') && (ext[3] == 'b' || ext[3] == 'B');
 }
 
+namespace
+{
 void require(bool valid, const char* reason)
 {
     if (!valid) throw std::runtime_error(reason);

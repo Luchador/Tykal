@@ -15,6 +15,7 @@ struct Model
 };
 
 // Read the static geometry of the default scene in glTF's Y-up coordinates.
+bool isGlb(const std::filesystem::path& file);
 Model readModel(const std::filesystem::path& file);
 std::vector<std::filesystem::path> listModels(const std::filesystem::path& directory);
 std::filesystem::path importModel(const std::filesystem::path& file,

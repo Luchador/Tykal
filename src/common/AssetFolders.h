@@ -38,6 +38,18 @@ inline bool validAssetPath(const std::filesystem::path& relative)
     return true;
 }
 
+// Level files use forward slashes. Windows paths can also use backslashes and
+// different letter casing for the same model.
+inline bool sameAsset(const std::filesystem::path& a, const std::filesystem::path& b)
+{
+#ifdef _WIN32
+    const auto left = a.generic_wstring(), right = b.generic_wstring();
+    return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
+#else
+    return a == b;
+#endif
+}
+
 inline bool assetLink(const std::filesystem::path& path)
 {
 #ifdef _WIN32

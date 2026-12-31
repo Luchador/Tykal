@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <sstream>
 #include <stdexcept>
 
 #ifdef _WIN32
@@ -75,9 +76,15 @@ std::wstring levelFilename(std::wstring name)
     return name + L".lvl";
 }
 
-Level readLevel(const fs::path& file)
+namespace
 {
-    std::ifstream input(file);
+struct ModelToken
+{
+    std::streamoff begin, end;
+};
+
+Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
+{
     input.imbue(std::locale::classic());
     if (!input) throw std::runtime_error("Could not open the level file.");
     std::string magic, tag;
@@ -101,10 +108,16 @@ Level readLevel(const fs::path& file)
         for (size_t i = 0; i < count; ++i) {
             std::string name;
             math::Vec3 p;
-            if (!(input >> std::setw(32) >> tag >> std::quoted(name) >> p.x >> p.y >> p.z) ||
-                tag != "model") {
+            if (!(input >> std::setw(32) >> tag >> std::ws) || tag != "model")
                 throw std::runtime_error("Invalid model record.");
+            ModelToken token{};
+            if (tokens) token.begin = input.tellg();
+            if (!(input >> std::quoted(name))) throw std::runtime_error("Invalid model filename.");
+            if (tokens) {
+                token.end = input.tellg();
+                tokens->push_back(token);
             }
+            if (!(input >> p.x >> p.y >> p.z)) throw std::runtime_error("Invalid model position.");
             ModelInstance model{fs::u8path(name), p};
             auto& r = model.rotationDegrees;
             auto& s = model.scale;
@@ -164,6 +177,42 @@ Level readLevel(const fs::path& file)
     if (input.bad() || !input.eof()) throw std::runtime_error("Unexpected level data.");
     validate(result);
     return result;
+}
+
+}
+
+Level readLevel(const fs::path& file)
+{
+    std::ifstream input(file);
+    return parseLevel(input, nullptr);
+}
+
+bool rewriteModelReferences(std::string& bytes, const fs::path& from, const fs::path& to)
+{
+    if (!validAssetPath(to) || uppercase(to.extension().wstring()) != L".GLB")
+        throw std::runtime_error("Invalid destination model path.");
+    std::istringstream input(bytes);
+    std::vector<ModelToken> tokens;
+    const auto level = parseLevel(input, &tokens);
+    std::ostringstream quoted;
+    quoted << std::quoted(to.generic_u8string());
+    const auto replacement = quoted.str();
+    // Leave camera precision, whitespace, unrelated records and older versions alone.
+    std::string result;
+    size_t cursor = 0;
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        if (!sameAsset(level.models[i].filename, from)) continue;
+        const auto& token = tokens[i];
+        if (token.begin < 0 || token.end <= token.begin || size_t(token.end) > bytes.size())
+            throw std::runtime_error("Invalid model record offsets.");
+        result.append(bytes, cursor, size_t(token.begin) - cursor);
+        result += replacement;
+        cursor = size_t(token.end);
+    }
+    if (!cursor) return false;
+    result.append(bytes, cursor);
+    bytes.swap(result);
+    return true;
 }
 
 void writeLevel(const fs::path& file, const Level& level, SaveMode mode)

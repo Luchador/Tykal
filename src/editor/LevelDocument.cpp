@@ -1,5 +1,7 @@
 #include "AssetPaths.h"
 #include "LevelDocument.h"
+#include "ModelFiles.h"
+#include <shellapi.h>
 #include "Resource.h"
 #include "WinTheme.h"
 #include "common/Level.h"
@@ -264,6 +266,52 @@ struct LevelDialog
         return result == IDOK;
     }
 };
+}
+
+bool LevelDocument::moveModel(HWND frame, const fs::path& source, const fs::path& folder)
+{
+    try {
+        const auto assets = assetsDirectory();
+        const auto models = assets / "models";
+        const auto from = source.lexically_relative(models);
+        const auto to = (folder / source.filename()).lexically_relative(models);
+        moveModelFile(assets, from, to);
+        current.moveModel(from, to);
+        return true;
+    } catch (const std::exception& error) {
+        showError(frame, source, error);
+        return false;
+    }
+}
+
+bool LevelDocument::deleteModel(HWND frame, const fs::path& source)
+{
+    try {
+        const auto assets = assetsDirectory();
+        const auto name = source.lexically_relative(assets / "models");
+        const auto prompt = L"Delete this model file?\n\n" + source.wstring() +
+            L"\n\nAny placements will be marked unavailable. Their transforms will be kept."
+            L"\nThis file operation cannot be undone with Ctrl+Z.";
+        if (MessageBoxW(frame, prompt.c_str(), L"Delete File", MB_YESNO | MB_DEFBUTTON2 |
+                        MB_ICONWARNING) != IDYES) return false;
+
+        // The shell expects a double-null-terminated list of absolute paths.
+        auto path = checkedModelFile(assets, name).wstring();
+        path.push_back(L'\0');
+        SHFILEOPSTRUCTW operation{};
+        operation.hwnd = frame;
+        operation.wFunc = FO_DELETE;
+        operation.pFrom = path.c_str();
+        operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING;
+        const int result = SHFileOperationW(&operation);
+        if (operation.fAnyOperationsAborted) return false;
+        if (result != 0) throw std::runtime_error("Windows could not delete this model file.");
+        current.forgetModel(name);
+        return true;
+    } catch (const std::exception& error) {
+        showError(frame, source, error);
+        return false;
+    }
 }
 
 // The LevelDocument:: prefix defines a member declared in LevelDocument.h.

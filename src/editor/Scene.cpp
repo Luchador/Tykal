@@ -33,6 +33,43 @@ void Scene::add(const fs::path& file, tykal::math::Vec3 position, const fs::path
     record(Edit{int(placed.size() - 1), std::nullopt, placed.back(), meshes.at(name)});
 }
 
+// Asset management is independent of level undo. Replay must use the new path
+// even for a placement currently held only in the redo branch.
+void Scene::moveModel(const fs::path& from, const fs::path& to)
+{
+    Mesh geometry;
+    for (auto it = meshes.begin(); it != meshes.end();) {
+        if (tykal::sameAsset(it->first, from)) {
+            if (it->second) geometry = it->second;
+            it = meshes.erase(it);
+        } else ++it;
+    }
+    for (auto& instance : placed) {
+        if (tykal::sameAsset(instance.filename, from)) {
+            instance.filename = to;
+            meshes.insert_or_assign(to, geometry);
+        }
+    }
+    for (auto& change : history) {
+        if (auto* edit = std::get_if<Edit>(&change)) {
+            for (auto* value : {&edit->before, &edit->after})
+                if (*value && tykal::sameAsset((*value)->filename, from)) (*value)->filename = to;
+        }
+    }
+}
+
+void Scene::forgetModel(const fs::path& name)
+{
+    // Keep the key and placement so the missing model can still be selected and saved.
+    for (auto& entry : meshes) if (tykal::sameAsset(entry.first, name)) entry.second.reset();
+    for (auto& change : history) {
+        if (auto* edit = std::get_if<Edit>(&change)) {
+            for (const auto* value : {&edit->before, &edit->after})
+                if (*value && tykal::sameAsset((*value)->filename, name)) edit->geometry.reset();
+        }
+    }
+}
+
 static bool sameTransform(const tykal::ObjectTransform& a, const tykal::ObjectTransform& b)
 {
     const auto same = [](tykal::math::Vec3 lhs, tykal::math::Vec3 rhs) {

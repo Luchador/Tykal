@@ -53,6 +53,8 @@ add_executable(TykalEditor WIN32
     src/editor/Selection.h
     src/editor/AssetPaths.cpp
     src/editor/AssetPaths.h
+    src/editor/ModelFiles.cpp
+    src/editor/ModelFiles.h
     src/editor/ContentBrowser.cpp
     src/editor/ContentBrowser.h
     src/editor/ModelThumbnail.cpp
@@ -115,7 +117,7 @@ if(TYKAL_BUILD_TESTS)
     add_executable(LevelTests src/common/Geometry.cpp tests/LevelTests.cpp src/common/Level.cpp src/editor/Camera.cpp)
     target_link_libraries(LevelTests PRIVATE TykalMath)
     target_compile_definitions(LevelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-    add_executable(ModelTests src/editor/Camera.cpp src/common/Geometry.cpp tests/ModelTests.cpp src/editor/Scene.cpp src/editor/ModelThumbnail.cpp)
+    add_executable(ModelTests src/editor/ModelFiles.cpp src/common/Level.cpp src/editor/Camera.cpp src/common/Geometry.cpp tests/ModelTests.cpp src/editor/Scene.cpp src/editor/ModelThumbnail.cpp)
     target_link_libraries(ModelTests PRIVATE TykalModels)
     target_compile_definitions(ModelTests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_include_directories(ModelTests PRIVATE "${sdl_dir}/include")

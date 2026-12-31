@@ -20,6 +20,8 @@ public:
     int endDrag(bool accept) { return current.endDrag(accept); }
     int undo() { return current.undo(); }
     int redo() { return current.redo(); }
+    bool moveModel(HWND frame, const std::filesystem::path& source, const std::filesystem::path& folder);
+    bool deleteModel(HWND frame, const std::filesystem::path& source);
     bool place(HWND frame, const std::filesystem::path& model, Vec3 position, const Camera& camera);
     void updateTitle(HWND frame, const Camera& camera);
     bool confirmChanges(HWND frame, const Camera& camera);

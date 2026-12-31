@@ -33,6 +33,8 @@ public:
     const tykal::Model* mesh(const std::filesystem::path& name) const;
     void add(const std::filesystem::path& file, tykal::math::Vec3 position,
              const std::filesystem::path& modelRoot);
+    void moveModel(const std::filesystem::path& from, const std::filesystem::path& to);
+    void forgetModel(const std::filesystem::path& name);
     using Pose = tykal::ObjectTransform;
     const Pose* pose(int index) const;
     std::optional<Pose> pivot(const std::vector<int>& indices) const;

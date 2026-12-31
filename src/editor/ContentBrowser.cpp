@@ -327,6 +327,58 @@ int ContentBrowser::thumbnail(const fs::path& file)
     return image < 0 ? I_IMAGENONE : image;
 }
 
+// During a drag the main frame owns capture, so its coordinates must be
+// mapped into the tree. The root row is a valid destination too.
+fs::path ContentBrowser::folderAt(POINT point, bool highlight)
+{
+    TVHITTESTINFO hit{};
+    hit.pt = point;
+    MapWindowPoints(frame, tree, &hit.pt, 1);
+    TVITEMW item{};
+    item.mask = TVIF_PARAM;
+    item.hItem = TreeView_HitTest(tree, &hit);
+    fs::path target;
+    if (active == IDC_MODELS && item.hItem && TreeView_GetItem(tree, &item) &&
+        size_t(item.lParam) < paths.size() && paths[item.lParam] != current()) {
+        target = root / paths[item.lParam];
+    }
+    if (highlight) {
+        if (item.hItem != hoveredFolder) {
+            hoveredFolder = item.hItem;
+            hoverStart = GetTickCount64();
+        }
+        TreeView_SelectDropTarget(tree, target.empty() ? nullptr : item.hItem);
+    }
+    return target;
+}
+
+void ContentBrowser::dragTick()
+{
+    POINT point{};
+    RECT area{};
+    GetCursorPos(&point);
+    ScreenToClient(tree, &point);
+    GetClientRect(tree, &area);
+    if (!PtInRect(&area, point)) return;
+
+    const int edge = int(TreeView_GetItemHeight(tree)) / 2;
+    if (point.y < edge) SendMessageW(tree, WM_VSCROLL, SB_LINEUP, 0);
+    else if (point.y >= area.bottom - edge) SendMessageW(tree, WM_VSCROLL, SB_LINEDOWN, 0);
+    else if (hoveredFolder && hoverStart && GetTickCount64() - hoverStart >= 600) {
+        hoverStart = 0;
+        TreeView_Expand(tree, hoveredFolder, TVE_EXPAND);
+    }
+    MapWindowPoints(tree, frame, &point, 1);
+    folderAt(point, true);
+}
+
+void ContentBrowser::clearDrop()
+{
+    KillTimer(frame, dragTimer);
+    hoveredFolder = nullptr;
+    TreeView_SelectDropTarget(tree, nullptr);
+}
+
 fs::path ContentBrowser::dragSource(int index) const
 {
     if (active != IDC_MODELS || index < 0 || static_cast<size_t>(index) >= files.size()) return {};
@@ -353,15 +405,18 @@ void ContentBrowser::nextPreview()
     if (++pending == files.size()) KillTimer(frame, previewTimer);
 }
 
-void ContentBrowser::contextMenu(POINT point, const WinTheme& style)
+fs::path ContentBrowser::contextMenu(POINT point, const WinTheme& style, int index)
 {
-    if (root.empty()) return;
-    const UINT command = style.browserPopup(frame, point, active == IDC_MODELS);
+    if (root.empty()) return {};
+    // Capture the right-clicked file before entering the modal menu.
+    const auto target = dragSource(index);
+    const UINT command = style.browserPopup(frame, point, active == IDC_MODELS, !target.empty());
+    if (command == IDM_DELETE_MODEL_FILE) return target;
     if (command == IDM_NEW_FOLDER) {
         newFolder();
-        return;
+        return {};
     }
-    if (command != IDM_MODEL_IMPORT) return;
+    if (command != IDM_MODEL_IMPORT) return {};
 
     std::wstring path(32768, L'\0');
     OPENFILENAMEW dialog{};
@@ -374,7 +429,7 @@ void ContentBrowser::contextMenu(POINT point, const WinTheme& style)
     dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&dialog)) {
         if (CommDlgExtendedError()) MessageBoxW(frame, L"Could not open the file picker.", L"Import Model", MB_ICONERROR);
-        return;
+        return {};
     }
     const fs::path source(path.c_str());
     try {
@@ -382,5 +437,6 @@ void ContentBrowser::contextMenu(POINT point, const WinTheme& style)
     } catch (const std::exception& error) {
         showError(frame, source, error);
     }
+    return {};
 }
 }
