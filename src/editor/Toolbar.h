@@ -26,6 +26,7 @@ public:
     void paintBar(HDC dc, int width, HFONT font, bool contrast) const;
     bool draw(const DRAWITEMSTRUCT& item, HFONT font, bool contrast) const;
     bool click(int id);
+    void setMode(int component);
     void adjust(int direction);
 
 private:
@@ -33,6 +34,8 @@ private:
     HWND slider = nullptr;
     RECT captionRect{};
     int dpi = 96;
+    HWND modes[4]{};
+    int selectedMode = -1;
     HWND snap = nullptr, space = nullptr;
     HBITMAP icons[4]{};
     void update();

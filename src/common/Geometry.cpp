@@ -24,6 +24,7 @@ Surface buildLocalSurface(const Primitive& p)
         return int(points.size()) - 1;
     };
     const auto quad = [&](int a, int b, int c, int d) {
+        result.faceSizes.push_back(2);
         faces.push_back({a, b, c});
         faces.push_back({a, c, d});
     };
@@ -66,6 +67,9 @@ Surface buildLocalSurface(const Primitive& p)
     };
     const auto fan = [&](int first, double y, bool up) {
         const int centre = vertex(0, y, 0);
+        const bool cap = p.shape != Shape::Sphere && !(p.shape == Shape::Cone && up);
+        if (cap) result.faceSizes.push_back(p.segments);
+        else result.faceSizes.insert(result.faceSizes.end(), p.segments, 1);
         for (int i = 0; i < p.segments; ++i) {
             const int j = (i + 1) % p.segments;
             faces.push_back({centre, first + (up ? i : j), first + (up ? j : i)});

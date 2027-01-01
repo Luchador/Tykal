@@ -80,6 +80,73 @@ void billboard(const tykal::Light& light, const Projection& view, int index, int
         }
     }
 }
+
+// Draw only visible components. Reuse the picking buffer for component IDs.
+void editOverlay(const EditMode& edit, const Scene& scene, const Projection& view, float axisWidth,
+                 int width, int height, Uint32* pixels, int stride, const std::vector<double>& depths,
+                 std::vector<int>& hits)
+{
+    constexpr Uint32 amber = 0xffffb535u, dark = 0xff25242bu, white = 0xffe9edf6u;
+    const double scale = axisWidth / 3.0;
+    std::vector<Vec3> points;
+    points.reserve(edit.vertices.size());
+    for (size_t i = 0; i < edit.vertices.size(); ++i)
+        points.push_back(view.toView(edit.world(scene, int(i))));
+
+    const auto mark = [&](Vec2 p, double depth, double radius, Uint32 color, int id) {
+        if (!(p.x >= -radius && p.x < width + radius && p.y >= -radius && p.y < height + radius)) return;
+        const int left = std::max(0, int(p.x - radius)), right = std::min(width - 1, int(p.x + radius));
+        const int top = std::max(0, int(p.y - radius)), bottom = std::min(height - 1, int(p.y + radius));
+        for (int y = top; y <= bottom; ++y) {
+            for (int x = left; x <= right; ++x) {
+                const auto offset = size_t(y) * width + x;
+                if (depth * 1.003 < depths[offset] ||
+                    distanceSquared(p, Vec2{x + 0.5, y + 0.5}) > radius * radius) continue;
+                pixels[size_t(y) * stride + x] = color;
+                if (id >= 0) hits[offset] = id;
+            }
+        }
+    };
+
+    for (size_t i = 0; i < edit.edges.size(); ++i) {
+        const auto edge = edit.edges[i];
+        auto a = points[edge.a], b = points[edge.b];
+        if (a.z < Projection::nearPlane && b.z < Projection::nearPlane) continue;
+        if (a.z < Projection::nearPlane) std::swap(a, b);
+        if (b.z < Projection::nearPlane) b = lerp(a, b, (Projection::nearPlane - a.z) / (b.z - a.z));
+        const auto start = view.screen(a), span = view.screen(b) - start;
+        // Clip the projected segment before stepping across pixels near the camera.
+        double low = 0, high = 1;
+        const auto clip = [&](double origin, double step, double end) {
+            if (step == 0) return origin >= 0 && origin <= end;
+            const double first = -origin / step, last = (end - origin) / step;
+            low = std::max(low, std::min(first, last));
+            high = std::min(high, std::max(first, last));
+            return low <= high;
+        };
+        if (!clip(start.x, span.x, width) || !clip(start.y, span.y, height)) continue;
+        const double lengthPixels = length(span) * (high - low);
+        if (!std::isfinite(lengthPixels)) continue;
+        const int steps = std::max(1, int(std::ceil(std::min(lengthPixels, double(width + height)))));
+        const bool selectable = edit.kind == Component::Edge;
+        const bool selected = selectable && edit.selection.contains(int(i));
+        for (int k = 0; k <= steps; ++k) {
+            const double t = low + (high - low) * k / steps;
+            mark(start + span * t, (1 - t) / a.z + t / b.z,
+                 (selected ? 2.5 : selectable ? 1.6 : 0.9) * scale,
+                 selected ? amber : dark, selectable ? int(i) : -1);
+        }
+    }
+    if (edit.kind != Component::Vertex) return;
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto p = points[i];
+        if (p.z < Projection::nearPlane) continue;
+        const auto screen = view.screen(p);
+        const bool selected = edit.selection.contains(int(i));
+        mark(screen, 1 / p.z, (selected ? 7 : 5) * scale, dark, int(i));
+        mark(screen, 1 / p.z, (selected ? 5.5 : 3.5) * scale, selected ? amber : white, int(i));
+    }
+}
 }
 
 int SceneRenderer::pick(int x, int y, int clientWidth, int clientHeight) const
@@ -87,7 +154,21 @@ int SceneRenderer::pick(int x, int y, int clientWidth, int clientHeight) const
     if (owners.empty() || x < 0 || y < 0 || x >= clientWidth || y >= clientHeight) return -1;
     const auto column = size_t(x) * imageWidth / clientWidth;
     const auto row = size_t(y) * imageHeight / clientHeight;
-    return owners[row * imageWidth + column];
+    int result = owners[row * imageWidth + column];
+    if (result >= 0 || !pickRadius) return result;
+    int best = pickRadius * pickRadius + 1;
+    for (int dy = -pickRadius; dy <= pickRadius; ++dy) {
+        for (int dx = -pickRadius; dx <= pickRadius; ++dx) {
+            const int px = int(column) + dx, py = int(row) + dy;
+            if (px < 0 || px >= imageWidth || py < 0 || py >= imageHeight) continue;
+            const auto id = owners[size_t(py) * imageWidth + px];
+            if (id >= 0 && dx * dx + dy * dy < best) {
+                best = dx * dx + dy * dy;
+                result = id;
+            }
+        }
+    }
+    return result;
 }
 
 void SceneRenderer::reset()
@@ -98,9 +179,10 @@ void SceneRenderer::reset()
 }
 
 bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Scene& scene, float axisWidth, const ObjectSelection& selection,
-                         int highlight, GizmoMode mode, TransformSettings settings)
+                         int highlight, GizmoMode mode, TransformSettings settings, const EditMode* edit)
 {
     owners.clear();
+    pickRadius = edit && edit->kind != Component::Face ? int(axisWidth * 1.5) : 0;
     int width, height;
     constexpr auto bg = theme::viewport;
     if (!SDL_GetRenderOutputSize(renderer, &width, &height) ||
@@ -132,18 +214,27 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         const auto drawSurface = [&](int index, const auto& positions, const auto& triangles) {
             vertices.resize(positions.size());
             for (size_t i = 0; i < positions.size(); ++i) vertices[i] = view.toView(positions[i]);
+            const std::vector<int>* faces = nullptr;
+            if (edit && edit->kind == Component::Face) {
+                const auto found = edit->triangleFaces.find(index);
+                if (found != edit->triangleFaces.end()) faces = &found->second;
+            }
+            size_t triangle = 0;
             for (const auto& [a, b, c] : triangles) {
+                const int id = faces ? (*faces)[triangle] : edit ? -1 : index;
+                ++triangle;
                 Vec3 poly[4];
                 const int count = clipNear(vertices[a], vertices[b], vertices[c], poly);
                 if (count < 3) continue;
                 Vec3 normal = normalized(cross(positions[b] - positions[a], positions[c] - positions[a]));
                 if (dot(normal, view.eye - positions[a]) < 0) normal = -normal;
-                const auto color = pack(lighting.shade(normal));
+                auto color = lighting.shade(normal);
+                if (faces && edit->selection.contains(id)) color = color * 0.4 + Vec3{153, 98, 19};
                 RasterPoint points[4];
                 for (int i = 0; i < count; ++i) points[i] = {view.screen(poly[i]), 1.0 / poly[i].z};
                 for (int i = 2; i < count; ++i) {
-                    rasterize(points[0], points[i-1], points[i], color, width, height, depths, pixels, stride,
-                              owners.data(), index);
+                    rasterize(points[0], points[i-1], points[i], pack(color), width, height, depths, pixels, stride,
+                              owners.data(), id);
                 }
             }
         };
@@ -151,6 +242,8 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             const tykal::math::Transform transform(pose.position, pose.rotationDegrees, pose.scale, pose.shear);
             world.resize(mesh.positions.size());
             for (size_t i = 0; i < world.size(); ++i) world[i] = transform.point(mesh.positions[i]);
+            for (const auto& [vertex, value] : scene.edits(index))
+                if (vertex < world.size()) world[vertex] = transform.point(value);
             drawSurface(index, world, mesh.triangles);
         };
         int index = 0;
@@ -161,11 +254,15 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         for (const auto& object : scene.geometry()) {
             drawObject(index++, object.primitive.transform, object.surface);
         }
-        for (const auto& light : scene.lights()) {
-            billboard(light, view, index++, std::max(12, int(axisWidth * 5)), width, height,
-                      pixels, stride, owners.data());
+        if (edit) {
+            editOverlay(*edit, scene, view, axisWidth, width, height, pixels, stride, depths, owners);
+        } else {
+            for (const auto& light : scene.lights()) {
+                billboard(light, view, index++, std::max(12, int(axisWidth * 5)), width, height,
+                          pixels, stride, owners.data());
+            }
         }
-        if (selection.active() >= 0) {
+        if (!edit && selection.active() >= 0) {
             constexpr auto amber = theme::outline;
             constexpr Uint32 color = 0xff000000u | (Uint32(amber.r) << 16) | (Uint32(amber.g) << 8) | amber.b;
             outlineSelection(owners, width, height, selection, std::max(1, int(axisWidth)), pixels, stride, color);
@@ -174,7 +271,7 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         if (!SDL_RenderTexture(renderer, texture, nullptr, nullptr)) return false;
     }
     if (!drawAxes(renderer, camera, axisWidth)) return false;
-    if (const auto pivot = scene.pivot(selection.indices());
+    if (const auto pivot = edit ? edit->pivot(scene) : scene.pivot(selection.indices());
         pivot && supportsGizmo(scene.light(selection.single()), mode)) {
         const Gizmo gizmo(camera.projection(width, height), pivot->position, axisWidth / 3.0,
                           mode, pivot->rotationDegrees, settings);

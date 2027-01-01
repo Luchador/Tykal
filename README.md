@@ -81,6 +81,24 @@ Left-click a visible model in the viewport or click its **Scene Outliner** row. 
 
 With the viewport or Scene Outliner focused, press **Delete** to remove the selected placement. Other copies and the source GLB remain intact. **Ctrl+S** saves the change. Selection alone leaves the level unchanged.
 
+## Object Mode and Edit Mode
+
+Start in **Object Mode**. Select one or more shapes or model placements, then press **Tab** or click **Object Mode** at the far left of the toolbar. The button changes to **Edit Mode**. Click it again or press **Tab** to return. In numeric fields, Tab still advances to the next field.
+
+| Edit tool | Key | Selects |
+| --- | --- | --- |
+| Vertex | **1** | A corner or point |
+| Edge | **2** | Both endpoints of an edge |
+| Face | **3** | All vertices of a surface polygon |
+
+Click a visible component to select it. **Shift+click** toggles additional components, including those on other objects selected before entering Edit Mode. Click empty space to clear the component selection. Changing tools clears the component selection too.
+
+Use **W** to move, **E** to rotate or **R** to scale. The gizmo pivots around the average of the selected vertices, counting shared corners once. Rotation and scale need more than one distinct point to have a visible effect. World and Local axes and translation snapping work in both modes. Press **Esc** during a drag to cancel it. Each completed drag is one **Ctrl+Z** undo step. **Ctrl+Y** redoes it.
+
+For example, create a cube, press **Tab**, press **3**, select the top face and drag the green translation handle to change the height while keeping the bottom fixed. Switch to Object Mode to duplicate, delete or edit whole objects in Properties. Changing the object selection in the Outliner also returns to Object Mode.
+
+Generated geometry keeps its quad faces and round caps. GLBs expose triangle faces and group corners at identical source positions within each placement. Edits are saved in the level, leaving the source GLB and other placements unchanged. Keep the original vertex ordering when replacing a GLB. Lights, missing models and objects with zero scale are skipped.
+
 ## Zoom to Selected
 
 Select a model or level shape, then press **Z** or choose **View → Zoom to Selected**. The camera eases into place over 0.35 seconds, keeping a margin around the selection. It preserves your viewing direction unless a horizontal surface would be nearly edge-on. Right-drag, use the movement keys or press **Esc** to interrupt the move.
@@ -148,9 +166,9 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-Levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Levels with geometry and no lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
+Levels with vertex edits use **version 8**. The vertices section stores only changed local coordinates by object and vertex index. Older editors cannot open version 8. Without vertex edits, levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Unedited shapes without lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 7. Levels without geometry or lights use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 8. Levels without geometry, lights or vertex edits use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3

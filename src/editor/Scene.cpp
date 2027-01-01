@@ -70,6 +70,41 @@ void Scene::forgetModel(const fs::path& name)
     }
 }
 
+const tykal::VertexEdits& Scene::edits(int object) const
+{
+    return size_t(object) < placed.size() ? placed[object].edits : solids[size_t(object) - placed.size()].primitive.edits;
+}
+
+const std::vector<tykal::math::Vec3>* Scene::positions(int object) const
+{
+    if (object < 0 || object >= firstLight()) return nullptr;
+    if (size_t(object) >= placed.size()) return &solids[size_t(object) - placed.size()].surface.positions;
+    const auto* model = mesh(placed[object].filename);
+    return model ? &model->positions : nullptr;
+}
+
+void Scene::applyVertices(const VertexBatch& changes, bool forward)
+{
+    for (const auto& change : changes) {
+        const auto i = size_t(change.object);
+        auto& values = i < placed.size() ? placed[i].edits : solids[i - placed.size()].primitive.edits;
+        const auto& value = forward ? change.after : change.before;
+        if (value) values[change.index] = *value;
+        else values.erase(change.index);
+    }
+}
+
+void Scene::commitVertices(VertexBatch changes)
+{
+    if (!changes.empty()) record(std::move(changes));
+}
+
+bool Scene::vertexHistory(bool undoing) const
+{
+    return (undoing ? canUndo() : canRedo()) &&
+           std::holds_alternative<VertexBatch>(history[undoing ? cursor - 1 : cursor]);
+}
+
 static bool sameTransform(const tykal::ObjectTransform& a, const tykal::ObjectTransform& b)
 {
     const auto same = [](tykal::math::Vec3 lhs, tykal::math::Vec3 rhs) {
@@ -226,6 +261,12 @@ void Scene::record(Change change)
 int Scene::replay(const Change& change, bool forward)
 {
     restored.clear();
+    if (const auto* batch = std::get_if<VertexBatch>(&change)) {
+        applyVertices(*batch, forward);
+        for (const auto& vertex : *batch)
+            if (restored.empty() || restored.back() != vertex.object) restored.push_back(vertex.object);
+        return restored.back();
+    }
     if (const auto* group = std::get_if<TransformEdit>(&change)) {
         restore(*group, forward);
         return restored.back();

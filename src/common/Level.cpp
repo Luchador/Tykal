@@ -27,8 +27,15 @@ std::wstring uppercase(std::wstring text);
 
 void validate(const Level& level)
 {
+    const auto checkEdits = [](const VertexEdits& edits, size_t limit) {
+        for (const auto& [index, point] : edits)
+            if (index >= limit || !std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
+                throw std::runtime_error("Invalid vertex edit.");
+    };
+    for (const auto& model : level.models) checkEdits(model.edits, UINT32_MAX);
     for (const auto& primitive : level.geometry) {
         if (!primitive.valid()) throw std::runtime_error("Invalid level geometry.");
+        if (!primitive.edits.empty()) checkEdits(primitive.edits, buildLocalSurface(primitive).positions.size());
     }
     if (!validLights(level.lights)) throw std::runtime_error("Invalid light settings or too many lights.");
     for (const auto& instance : level.models) {
@@ -92,7 +99,7 @@ Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version < 1 || version > 7) throw std::runtime_error("Unsupported level format version.");
+    if (version < 1 || version > 8) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
@@ -173,6 +180,21 @@ Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
             result.lights.push_back(light);
         }
     }
+    if (version >= 8) {
+        size_t count;
+        if (!(input >> std::setw(32) >> tag >> count) || tag != "vertices")
+            throw std::runtime_error("Missing vertex edits.");
+        for (size_t i = 0; i < count; ++i) {
+            size_t object, index;
+            math::Vec3 point;
+            if (!(input >> std::setw(32) >> tag >> object >> index >> point.x >> point.y >> point.z) ||
+                tag != "vertex" || object >= result.models.size() + result.geometry.size())
+                throw std::runtime_error("Invalid vertex record.");
+            auto& edits = object < result.models.size() ? result.models[object].edits :
+                result.geometry[object - result.models.size()].edits;
+            if (!edits.emplace(index, point).second) throw std::runtime_error("Duplicate vertex edit.");
+        }
+    }
     input >> std::ws;
     if (input.bad() || !input.eof()) throw std::runtime_error("Unexpected level data.");
     validate(result);
@@ -229,12 +251,15 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
     try {
         std::ofstream out(temp, std::ios::binary);
         out.imbue(std::locale::classic());
-        const bool hasLights = !level.lights.empty();
-        const bool shear = hasLights || !level.geometry.empty() || std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
+        size_t editCount = 0;
+        for (const auto& m : level.models) editCount += m.edits.size();
+        for (const auto& p : level.geometry) editCount += p.edits.size();
+        const bool lightSection = editCount || !level.lights.empty();
+        const bool shear = lightSection || !level.geometry.empty() || std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
             return m.shear.x != 0 || m.shear.y != 0 || m.shear.z != 0;
         });
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL " << (hasLights ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL " << (editCount ? 8 : lightSection ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
         out << "models " << level.models.size() << '\n';
         for (const auto& model : level.models) {
@@ -248,7 +273,7 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
             if (shear) out << ' ' << model.shear.x << ' ' << model.shear.y << ' ' << model.shear.z;
             out << '\n';
         }
-        if (hasLights || !level.geometry.empty()) {
+        if (lightSection || !level.geometry.empty()) {
             out << "geometry " << level.geometry.size() << '\n';
             for (const auto& p : level.geometry) {
                 const auto& t = p.transform;
@@ -259,7 +284,7 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
                     << ' ' << t.shear.x << ' ' << t.shear.y << ' ' << t.shear.z << '\n';
             }
         }
-        if (hasLights) {
+        if (lightSection) {
             out << "lights " << level.lights.size() << '\n';
             for (const auto& light : level.lights) {
                 const auto& p = light.transform.position;
@@ -269,6 +294,17 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
                     << p.x << ' ' << p.y << ' ' << p.z << ' ' << r.x << ' ' << r.y << ' ' << r.z << ' '
                     << c.x << ' ' << c.y << ' ' << c.z << ' ' << light.intensity << '\n';
             }
+        }
+        if (editCount) {
+            out << "vertices " << editCount << '\n';
+            size_t object = 0;
+            const auto writeEdits = [&](const VertexEdits& edits) {
+                for (const auto& [index, p] : edits)
+                    out << "vertex " << object << ' ' << index << ' ' << p.x << ' ' << p.y << ' ' << p.z << '\n';
+                ++object;
+            };
+            for (const auto& m : level.models) writeEdits(m.edits);
+            for (const auto& p : level.geometry) writeEdits(p.edits);
         }
         out.close();
         if (!out) throw std::runtime_error("Failed to write the level data.");

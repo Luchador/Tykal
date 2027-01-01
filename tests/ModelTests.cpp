@@ -1,5 +1,6 @@
 #include "common/AssetFolders.h"
 #include "editor/Lighting.h"
+#include "editor/EditMode.h"
 #include "editor/Gizmo.h"
 #include "editor/Framing.h"
 #include "editor/Selection.h"
@@ -121,6 +122,90 @@ void testAssetMove(const fs::path& assets)
     live.redo();
     check(!live.mesh(to) && live.instances().size() == 2, "Undo resurrected deleted mesh");
     check(live.erase(0), "Could not remove missing placement");
+}
+
+void testComponents(const fs::path& root)
+{
+    using namespace editor;
+    using namespace tykal::math;
+    const auto file = root / "Instance.glb";
+    writeTriangle(file);
+    Scene scene;
+    scene.add(file, {}, root);
+    scene.add(file, {}, root);
+    const auto cube = scene.createGeometry({tykal::Shape::Cube, {0, -0.5, 0}});
+    auto pose = *scene.pose(cube);
+    pose.rotationDegrees = {12, 27, -5};
+    pose.scale = {1, 2, -1};
+    pose.shear = {0.2, 0.1, 0};
+    scene.setTransform(cube, pose);
+    scene.markSaved();
+    EditMode edit;
+    check(edit.enter(scene, {cube}) && edit.faces.size() == 6 && edit.edges.size() == 12 &&
+          edit.vertices.size() == 8, "Cube edit topology");
+    const auto view = Camera({0, 1, 10}, 0, -0.1).projection(800, 600);
+    const auto gesture = [&](GizmoMode mode, int axis, bool accept) {
+        const auto pivot = *edit.pivot(scene);
+        const Gizmo handles(view, pivot.position, 1, mode, pivot.rotationDegrees);
+        check(handles.depth > 0, "Test pivot must be on screen");
+        const Vec2 start = mode == GizmoMode::Rotate ? handles.center + handles.rings[axis].point(0) : handles.center;
+        GizmoDrag drag{handles, start, pivot, axis};
+        edit.begin(scene);
+        const auto end = mode == GizmoMode::Rotate ? handles.center + handles.rings[axis].point(24) :
+                         axis == 3 ? start + Vec2{100, 0} : start + handles.handles[axis].direction * 40;
+        edit.update(scene, drag, end);
+        edit.finish(scene, accept);
+    };
+    edit.select(0, false);
+    const auto before = edit.world(scene, 0);
+    gesture(GizmoMode::Translate, 0, false);
+    check(!scene.changed() && scene.edits(cube).empty(), "Cancel vertex move");
+    gesture(GizmoMode::Translate, 0, true);
+    const auto delta = edit.world(scene, 0) - before;
+    check(std::abs(delta.x) > 0.01 && std::abs(delta.y) + std::abs(delta.z) < 1e-9 &&
+          scene.edits(cube).size() == 1, "Translate in world coordinates under shear");
+    scene.undo();
+    check(!scene.changed() && scene.edits(cube).empty(), "Undo vertex edit");
+    edit.setKind(Component::Edge);
+    edit.select(0, false);
+    const auto side = edit.edges[0];
+    const auto lengthBefore = distance(edit.world(scene, side.a), edit.world(scene, side.b));
+    gesture(GizmoMode::Scale, 3, true);
+    check(scene.edits(cube).size() == 2 &&
+          std::abs(distance(edit.world(scene, side.a), edit.world(scene, side.b)) - 2 * lengthBefore) < 1e-9,
+          "Scale edge from midpoint");
+    scene.undo();
+    edit.setKind(Component::Face);
+    edit.select(5, false);
+    const auto centre = edit.pivot(scene)->position;
+    gesture(GizmoMode::Rotate, 1, true);
+    check(scene.edits(cube).size() == 4 && distance(centre, edit.pivot(scene)->position) < 1e-9, "Rotate quad");
+    scene.undo();
+    scene.redo();
+    check(scene.edits(cube).size() == 4, "Redo face edit");
+    check(edit.enter(scene, {0, cube}), "Mixed edit");
+    edit.select(0, false);
+    edit.select(3, true);
+    gesture(GizmoMode::Translate, 0, true);
+    check(scene.edits(0).size() == 1 && scene.edits(1).empty() && scene.edits(cube).size() == 5,
+          "Placement independence and mixed selection");
+    scene.undo();
+    check(scene.edits(0).empty() && scene.edits(cube).size() == 4, "Single undo for mixed components");
+    scene.redo();
+    tykal::Level level{};
+    level.models = scene.instances();
+    level.geometry.push_back(scene.geometry().front().primitive);
+    const auto path = root / "Component.lvl";
+    tykal::writeLevel(path, level, tykal::SaveMode::Create);
+    const auto loaded = tykal::readLevel(path);
+    scene.load(root, loaded.models, loaded.geometry);
+    check(scene.edits(cube).size() == 5 && scene.edits(0).size() == 1 && scene.edits(1).empty() &&
+          scene.mesh(file.filename()) && distance(scene.edits(0).at(0), level.models[0].edits.at(0)) == 0,
+          "Round-trip model and primitive edits");
+    level.geometry[0].edits[8] = {};
+    try { tykal::writeLevel(path, level, tykal::SaveMode::Replace); }
+    catch (const std::runtime_error&) { return; }
+    throw std::runtime_error("Accepted invalid cube vertex");
 }
 
 void test(const fs::path& root)
@@ -531,6 +616,7 @@ int main()
         ("tykal-models-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!fs::create_directory(root)) return 1;
     try {
+        testComponents(root);
         testAssetMove(root / "MoveTest");
         test(root);
     } catch (const std::exception& error) {

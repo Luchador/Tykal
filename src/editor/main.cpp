@@ -64,6 +64,7 @@ struct Editor
     SceneRenderer sceneRenderer;
     std::vector<HTREEITEM> rows;
     ObjectSelection objects;
+    EditMode edit;
     bool syncingTree = false;
     std::filesystem::path dragging;
     LevelDocument document;
@@ -180,7 +181,7 @@ struct Editor
     {
         navigation.dirty = false;
         return sceneRenderer.draw(renderer, navigation.camera, document.scene(), float(pixels(3, dpi)),
-                                  objects, axisDrag ? axisDrag->axis : hotAxis, mode, toolbar.settings);
+                                  objects, axisDrag ? axisDrag->axis : hotAxis, mode, toolbar.settings, edit.active() ? &edit : nullptr);
     }
 
     // Numeric properties and Delete act on a single selection.
@@ -198,8 +199,52 @@ struct Editor
         if (target) navigation.zoomTo(*target);
     }
 
+    void leaveEdit()
+    {
+        if (!edit.active()) return;
+        edit = {};
+        toolbar.setMode(-1);
+        arrange();
+        transform.bind(selectedIndex());
+        hotAxis = -1;
+        navigation.dirty = true;
+    }
+
+    void changeMode(int command)
+    {
+        if (axisDrag || !dragging.empty()) return;
+        transform.commit();
+        SetFocus(viewport);
+        navigation.cancel();
+        creation.close();
+        if (command == IDC_EDIT_MODE) {
+            if (edit.active()) {
+                leaveEdit();
+                return;
+            }
+            if (!edit.enter(document.scene(), objects.indices())) {
+                MessageBoxW(frame, L"Select a model or geometry with nonzero scale first.",
+                            L"Edit Mode", MB_OK | MB_ICONINFORMATION);
+                return;
+            }
+            transform.bind(-1);
+        } else if (edit.active()) {
+            edit.setKind(static_cast<Component>(command - IDC_VERTEX_MODE));
+        } else return;
+        toolbar.setMode(int(edit.kind));
+        arrange();
+        hotAxis = -1;
+        navigation.dirty = true;
+    }
+
+    std::optional<tykal::ObjectTransform> gizmoPivot() const
+    {
+        return edit.active() ? edit.pivot(document.scene()) : document.scene().pivot(objects.indices());
+    }
+
     void bindSelection()
     {
+        leaveEdit();
         navigation.stopZoom();
         navigation.dirty = true;
         hotAxis = -1;
@@ -231,7 +276,7 @@ struct Editor
     Gizmo gizmo() const
     {
         if (!supportsGizmo(document.scene().light(selectedIndex()), mode)) return {};
-        const auto pivot = document.scene().pivot(objects.indices());
+        const auto pivot = gizmoPivot();
         RECT area{};
         if (!pivot || !GetClientRect(viewport, &area) || !area.right || !area.bottom) return {};
         return {navigation.camera.projection(area.right, area.bottom), pivot->position,
@@ -244,6 +289,11 @@ struct Editor
         MapWindowPoints(frame, viewport, &mouse, 1);
         auto& drag = *axisDrag;
         const Gizmo::Vec2 point{double(mouse.x), double(mouse.y)};
+        if (edit.active()) {
+            document.preview(edit, drag, point);
+            navigation.dirty = true;
+            return;
+        }
         if (shiftPick) {
             if (std::abs(point.x - drag.start.x) < GetSystemMetrics(SM_CXDRAG) &&
                 std::abs(point.y - drag.start.y) < GetSystemMetrics(SM_CYDRAG)) return;
@@ -268,6 +318,13 @@ struct Editor
         const auto toggle = shiftPick;
         shiftPick.reset();
         axisDrag.reset();
+        if (edit.active()) {
+            document.finish(edit, accept);
+            if (GetCapture() == frame) ReleaseCapture();
+            hotAxis = -1;
+            navigation.dirty = true;
+            return;
+        }
         const int selection = toggle ? -1 : document.endDrag(accept);
         if (GetCapture() == frame) ReleaseCapture();
         if (rows.size() != document.scene().instances().size() +
@@ -292,6 +349,15 @@ struct Editor
             return true;
         }
         if (!dragging.empty() || GetCapture() != nullptr) return false;
+        if (msg.message == WM_KEYDOWN && !IsChild(properties.body, msg.hwnd) &&
+            !creation.isEditing(msg.hwnd) && !navigation.isLooking() &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
+            !(GetKeyState(VK_SHIFT) & 0x8000) &&
+            (msg.wParam == VK_TAB || (edit.active() && msg.wParam >= '1' && msg.wParam <= '3'))) {
+            if (!(msg.lParam & (1L << 30)))
+                changeMode(msg.wParam == VK_TAB ? IDC_EDIT_MODE : IDC_VERTEX_MODE + int(msg.wParam - '1'));
+            return true;
+        }
         if (msg.message == WM_KEYDOWN && msg.wParam == 'Z' &&
             !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
             !(GetKeyState(VK_SHIFT) & 0x8000) && !IsChild(properties.body, msg.hwnd) &&
@@ -354,16 +420,23 @@ struct Editor
             const int picked = sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
                                                   area.right, area.bottom);
             const bool shift = (msg.wParam & MK_SHIFT) != 0;
+            if (edit.active() && (axis < 0 || shift)) {
+                edit.select(picked, shift);
+                hotAxis = -1;
+                navigation.dirty = true;
+                return true;
+            }
             if (axis >= 0) {
                 navigation.cancel();
                 SetCapture(frame);
                 if (GetCapture() == frame) {
-                    const auto pivot = document.scene().pivot(objects.indices());
-                    if (!pivot || (!shift && document.beginDrag(objects.indices(), false) < 0)) {
+                    const auto pivot = gizmoPivot();
+                    if (!pivot || (!edit.active() && !shift && document.beginDrag(objects.indices(), false) < 0)) {
                         ReleaseCapture();
                         return true;
                     }
-                    if (shift) shiftPick = picked;
+                    if (edit.active()) edit.begin(document.scene());
+                    else if (shift) shiftPick = picked;
                     else creation.close();
                     axisDrag = GizmoDrag{handles, mouse, *pivot, axis};
                     navigation.dirty = true;
@@ -375,6 +448,7 @@ struct Editor
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE &&
             (msg.hwnd == viewport || msg.hwnd == outliner.body)) {
+            if (edit.active()) return true;
             if (!(msg.lParam & (1L << 30)) && document.erase(frame, selectedIndex(), navigation.camera)) {
                 refreshOutliner();
             }
@@ -415,6 +489,7 @@ struct Editor
 
     void refreshOutliner(int selection = -1, bool restoreGroup = false)
     {
+        leaveEdit();
         hotAxis = -1;
         const auto& scene = document.scene();
         creation.close();
@@ -585,6 +660,7 @@ struct Editor
         case WM_CONTEXTMENU:
             if (content.tabMenu(reinterpret_cast<HWND>(wParam),
                                 {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)}, style)) return 0;
+            if (edit.active() && reinterpret_cast<HWND>(wParam) == viewport) return 0;
             if (reinterpret_cast<HWND>(wParam) == viewport && !axisDrag && dragging.empty()) {
                 createAt({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
                 return 0;
@@ -806,6 +882,7 @@ struct Editor
             }
             if (header->hwndFrom == content.folderTree()) return content.treeNotify(header, style);
             if (header->hwndFrom == browser.body && header->code == LVN_BEGINDRAG) {
+                if (edit.active()) return 0;
                 const auto file = content.dragSource(reinterpret_cast<NMLISTVIEW*>(lParam)->iItem);
                 if (!file.empty()) {
                     navigation.cancel();
@@ -822,7 +899,10 @@ struct Editor
                 auto point = click.ptAction;
                 ClientToScreen(browser.body, &point);
                 const auto file = content.contextMenu(point, style, click.iItem);
-                if (!file.empty() && document.deleteModel(frame, file)) assetChanged();
+                if (!file.empty() && document.deleteModel(frame, file)) {
+                    leaveEdit();
+                    assetChanged();
+                }
                 return TRUE;
             }
             break;
@@ -840,6 +920,10 @@ struct Editor
             break;
         }
         case WM_COMMAND:
+            if (LOWORD(wParam) >= IDC_EDIT_MODE && LOWORD(wParam) <= IDC_FACE_MODE && HIWORD(wParam) == BN_CLICKED) {
+                changeMode(LOWORD(wParam));
+                return 0;
+            }
             if (LOWORD(wParam) == IDM_VIEW_ZOOM_SELECTED) {
                 zoomToSelected();
                 return 0;
@@ -858,7 +942,12 @@ struct Editor
                 const bool undo = LOWORD(wParam) == IDM_EDIT_UNDO;
                 if (undo ? document.scene().canUndo() : document.scene().canRedo()) {
                     SetFocus(viewport);
-                    refreshOutliner(undo ? document.undo() : document.redo(), true);
+                    const bool keepEditing = edit.active() && document.scene().vertexHistory(undo);
+                    const int restored = undo ? document.undo() : document.redo();
+                    if (keepEditing && edit.triangleFaces.count(restored)) {
+                        hotAxis = -1;
+                        navigation.dirty = true;
+                    } else refreshOutliner(restored, true);
                 }
                 return 0;
             }

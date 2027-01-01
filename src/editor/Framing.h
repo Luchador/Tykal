@@ -27,15 +27,13 @@ inline std::optional<Camera> frameSelection(const Scene& scene, const std::vecto
                 continue;
             }
             const tykal::math::Transform transform(pose->position, pose->rotationDegrees, pose->scale, pose->shear);
-            const std::vector<Vec3>* positions;
-            if (size_t(index) < scene.instances().size()) {
-                const auto* mesh = scene.mesh(scene.instances()[index].filename);
-                if (!mesh) continue;
-                positions = &mesh->positions;
-            } else {
-                positions = &scene.geometry()[size_t(index) - scene.instances().size()].surface.positions;
+            const auto* positions = scene.positions(index);
+            if (!positions) continue;
+            const auto& edits = scene.edits(index);
+            for (size_t i = 0; i < positions->size(); ++i) {
+                const auto found = edits.find(i);
+                include(transform.point(found == edits.end() ? (*positions)[i] : found->second));
             }
-            for (auto point : *positions) include(transform.point(point));
         }
     };
 

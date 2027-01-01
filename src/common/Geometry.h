@@ -2,6 +2,7 @@
 
 #include "math/Vector.h"
 #include <array>
+#include <map>
 #include <vector>
 
 namespace tykal
@@ -28,11 +29,16 @@ struct ObjectTransform
 // These IDs are part of the .lvl format.
 enum class Shape { Plane = 0, Cube = 1, Sphere = 2, Cylinder = 3, Circle = 4, Cone = 5, Count };
 
+// Local-space overrides keyed by the original vertex index. A placement owns
+// these changes even when several instances share a GLB.
+using VertexEdits = std::map<std::size_t, math::Vec3>;
+
 // Saved independently of imported assets. The anchor is the centre of the
 // footprint, so changing the height keeps the primitive on the floor.
 struct Primitive
 {
     Shape shape = Shape::Cube;
+    VertexEdits edits;
     ObjectTransform transform{};
     double size = 1; // Plane width, cube edge, or radius for round shapes.
     double height = 1; // Depth for planes.
@@ -57,11 +63,12 @@ struct Primitive
     bool valid() const;
 };
 
-// Cached surface centred at the local origin. Only parameters go into a .lvl.
+// Cached surface centred at the local origin. Vertex overrides are applied per placement.
 struct Surface
 {
     std::vector<math::Vec3> positions;
     std::vector<std::array<int, 3>> triangles;
+    std::vector<int> faceSizes; // Consecutive triangle counts for logical faces.
 };
 
 Surface buildLocalSurface(const Primitive& primitive);

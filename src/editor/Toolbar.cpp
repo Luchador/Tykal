@@ -64,6 +64,11 @@ bool Toolbar::create(HWND frame)
         return CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                0, 0, 0, 0, frame, reinterpret_cast<HMENU>(INT_PTR(id)), instance, nullptr);
     };
+    for (int i = 0; i < 4; ++i) {
+        modes[i] = button(IDC_EDIT_MODE + i);
+        if (!modes[i]) return false;
+    }
+    setMode(-1);
     snap = button(IDC_GRID_SNAP);
     space = button(IDC_TRANSFORM_SPACE);
     slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"Camera speed",
@@ -109,6 +114,17 @@ void Toolbar::update()
     SetWindowTextW(space, settings.local ? L"Local" : L"World");
     InvalidateRect(snap, nullptr, FALSE);
     InvalidateRect(space, nullptr, FALSE);
+}
+
+void Toolbar::setMode(int component)
+{
+    selectedMode = component;
+    const wchar_t* labels[] = {component < 0 ? L"Object Mode" : L"Edit Mode", L"Vertex", L"Edge", L"Face"};
+    for (int i = 0; i < 4; ++i) {
+        SetWindowTextW(modes[i], labels[i]);
+        ShowWindow(modes[i], i && component < 0 ? SW_HIDE : SW_SHOWNA);
+        InvalidateRect(modes[i], nullptr, FALSE);
+    }
 }
 
 bool Toolbar::click(int id)
@@ -177,13 +193,19 @@ void Toolbar::arrange(int newDpi, int available, int width)
     height = std::min(available, pixels(45, dpi));
     const int y = pixels(5, dpi);
     const int right = width - pixels(12, dpi);
-    const int track = std::clamp(width - pixels(463, dpi), 0, pixels(206, dpi));
-    captionRect = {std::max(pixels(286, dpi), right - track - pixels(157, dpi)), 0,
-                   right - track - pixels(8, dpi), height - 1};
+    const int extra = selectedMode < 0 ? 114 : 306;
+    MoveWindow(modes[0], pixels(8, dpi), y, pixels(106, dpi), pixels(34, dpi), TRUE);
+    for (int i = 1; i <= 3; ++i)
+        MoveWindow(modes[i], pixels(122 + (i - 1) * 64, dpi), y, pixels(62, dpi), pixels(34, dpi), TRUE);
+    const int room = std::max(0, right - pixels(288 + extra, dpi));
+    const bool caption = room >= pixels(240, dpi);
+    const int track = std::min(room - (caption ? pixels(157, dpi) : 0), pixels(206, dpi));
+    captionRect = caption ? RECT{right - track - pixels(157, dpi), 0,
+                                 right - track - pixels(8, dpi), height - 1} : RECT{};
     MoveWindow(slider, right - track, y, track, pixels(34, dpi), FALSE);
     repaintSlider();
-    MoveWindow(snap, pixels(8, dpi), y, pixels(166, dpi), pixels(34, dpi), TRUE);
-    MoveWindow(space, pixels(182, dpi), y, pixels(98, dpi), pixels(34, dpi), TRUE);
+    MoveWindow(snap, pixels(8 + extra, dpi), y, pixels(166, dpi), pixels(34, dpi), TRUE);
+    MoveWindow(space, pixels(182 + extra, dpi), y, pixels(98, dpi), pixels(34, dpi), TRUE);
 }
 
 void Toolbar::paintBar(HDC dc, int width, HFONT font, bool contrast) const
@@ -204,6 +226,24 @@ void Toolbar::paintBar(HDC dc, int width, HFONT font, bool contrast) const
 
 bool Toolbar::draw(const DRAWITEMSTRUCT& item, HFONT font, bool contrast) const
 {
+    for (int i = 0; i < 4; ++i) {
+        if (item.hwndItem != modes[i]) continue;
+        const bool enabled = i == 0 ? selectedMode >= 0 : i == selectedMode + 1;
+        const auto dc = item.hDC;
+        const int saved = SaveDC(dc);
+        const auto bg = item.itemState & ODS_SELECTED ? theme::hover : enabled ? theme::selection : theme::header;
+        SetDCBrushColor(dc, contrast ? GetSysColor(enabled ? COLOR_HIGHLIGHT : COLOR_BTNFACE) : rgb(bg));
+        FillRect(dc, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        if (font) SelectObject(dc, font);
+        SetTextColor(dc, contrast ? GetSysColor(enabled ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT) : rgb(theme::text));
+        SetBkMode(dc, TRANSPARENT);
+        wchar_t label[32]{};
+        GetWindowTextW(item.hwndItem, label, 32);
+        RECT rect = item.rcItem;
+        DrawTextW(dc, label, -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        RestoreDC(dc, saved);
+        return true;
+    }
     if (item.hwndItem != snap && item.hwndItem != space) return false;
     const bool grid = item.hwndItem == snap;
     const bool active = grid ? settings.snap : settings.local;

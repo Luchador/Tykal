@@ -35,6 +35,18 @@ public:
              const std::filesystem::path& modelRoot);
     void moveModel(const std::filesystem::path& from, const std::filesystem::path& to);
     void forgetModel(const std::filesystem::path& name);
+    struct VertexChange
+    {
+        int object;
+        size_t index;
+        std::optional<tykal::math::Vec3> before, after;
+    };
+    using VertexBatch = std::vector<VertexChange>;
+    const tykal::VertexEdits& edits(int object) const;
+    const std::vector<tykal::math::Vec3>* positions(int object) const;
+    void applyVertices(const VertexBatch& changes, bool forward);
+    void commitVertices(VertexBatch changes);
+    bool vertexHistory(bool undoing) const;
     using Pose = tykal::ObjectTransform;
     const Pose* pose(int index) const;
     std::optional<Pose> pivot(const std::vector<int>& indices) const;
@@ -82,7 +94,7 @@ private:
         size_t modelCount = 0, shapeCount = 0, lightCount = 0;
         bool duplicate = false;
     };
-    using Change = std::variant<Edit, GeometryEdit, LightEdit, TransformEdit>;
+    using Change = std::variant<Edit, GeometryEdit, LightEdit, TransformEdit, VertexBatch>;
     std::vector<Change> history;
     std::vector<Geometry> solids;
     std::vector<tykal::Light> lamps;

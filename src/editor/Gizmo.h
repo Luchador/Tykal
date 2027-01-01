@@ -173,43 +173,47 @@ struct GizmoDrag
     double accumulated = 0;
     tykal::math::Vec3 previous = initial.rotationDegrees;
 
-    // Apply the same world-space delta to every member, always starting from
-    // its mouse-down pose. The active object's rotation defines group-local axes.
+    Vec3 axisDirection() const
+    {
+        using namespace tykal::math;
+        constexpr Vec3 axes[] = {axisX, axisY, axisZ};
+        return gizmo.settings.local ?
+            Transform({}, initial.rotationDegrees, {1, 1, 1}).direction(axes[axis]) : axes[axis];
+    }
+
+    Vec3 rotateVector(Vec3 v) const
+    {
+        const auto unit = axisDirection();
+        const double c = std::cos(accumulated), s = std::sin(accumulated);
+        return v * c + cross(unit, v) * s + unit * (dot(unit, v) * (1 - c));
+    }
+
+    // Objects and mesh components use the same world-space delta from mouse-down.
+    Vec3 movePoint(Vec3 point, const tykal::ObjectTransform& updatedPivot) const
+    {
+        if (gizmo.mode == GizmoMode::Translate) return point + (updatedPivot.position - initial.position);
+        const Vec3 offset = point - initial.position;
+        if (gizmo.mode == GizmoMode::Rotate)
+            return accumulated == 0 ? point : initial.position + rotateVector(offset);
+        if (axis == 3) return factor == 1 ? point : initial.position + offset * factor;
+        const auto unit = axisDirection();
+        return point + unit * ((factor - 1) * dot(unit, offset));
+    }
+
     tykal::ObjectTransform member(const tykal::ObjectTransform& original, Vec3 previousAngles,
                                   const tykal::ObjectTransform& updatedPivot) const
     {
         using namespace tykal::math;
         auto result = original;
-        if (gizmo.mode == GizmoMode::Translate) {
-            result.position = original.position + (updatedPivot.position - initial.position);
-            return result;
-        }
-        const Vec3 offset = original.position - initial.position;
-        if (axis == 3) {
-            if (factor != 1) {
-                result.position = initial.position + offset * factor;
-                result.scale = original.scale * factor;
-            }
-            return result;
-        }
-        constexpr Vec3 axes[] = {axisX, axisY, axisZ};
-        Vec3 direction = axes[axis];
-        if (gizmo.settings.local) {
-            direction = Transform({}, initial.rotationDegrees, {1, 1, 1}).direction(direction);
-        }
+        result.position = movePoint(original.position, updatedPivot);
         if (gizmo.mode == GizmoMode::Scale) {
-            result.position = original.position + direction * ((factor - 1) * dot(direction, offset));
-            stretchAlong(result, direction, factor);
-        } else if (accumulated != 0) {
-            const double c = std::cos(accumulated), s = std::sin(accumulated);
-            const auto rotate = [&](Vec3 v) {
-                return v * c + cross(direction, v) * s + direction * (dot(direction, v) * (1 - c));
-            };
-            result.position = initial.position + rotate(offset);
+            if (axis == 3) result.scale = original.scale * factor;
+            else stretchAlong(result, axisDirection(), factor);
+        } else if (gizmo.mode == GizmoMode::Rotate && accumulated != 0) {
             Transform basis({}, original.rotationDegrees, {1, 1, 1});
-            basis.x = rotate(basis.x);
-            basis.y = rotate(basis.y);
-            basis.z = rotate(basis.z);
+            basis.x = rotateVector(basis.x);
+            basis.y = rotateVector(basis.y);
+            basis.z = rotateVector(basis.z);
             result.rotationDegrees = eulerNear(basis, previousAngles);
         }
         return result;
