@@ -35,6 +35,21 @@ public:
              const std::filesystem::path& modelRoot);
     void moveModel(const std::filesystem::path& from, const std::filesystem::path& to);
     void forgetModel(const std::filesystem::path& name);
+    struct TopologyEdit
+    {
+        struct Change
+        {
+            int object;
+            tykal::MeshState before, after;
+        };
+        std::vector<Change> changes;
+        std::vector<int> objects, editable, beforeSelection, afterSelection;
+        bool faces = false;
+    };
+    const tykal::MeshState& meshState(int object) const;
+    void applyTopology(const TopologyEdit& edit, bool forward);
+    void commitTopology(TopologyEdit edit);
+    const TopologyEdit* topologyHistory(bool undoing) const;
     struct VertexChange
     {
         int object;
@@ -94,7 +109,7 @@ private:
         size_t modelCount = 0, shapeCount = 0, lightCount = 0;
         bool duplicate = false;
     };
-    using Change = std::variant<Edit, GeometryEdit, LightEdit, TransformEdit, VertexBatch>;
+    using Change = std::variant<Edit, GeometryEdit, LightEdit, TransformEdit, VertexBatch, TopologyEdit>;
     std::vector<Change> history;
     std::vector<Geometry> solids;
     std::vector<tykal::Light> lamps;

@@ -3,6 +3,7 @@
 #include "math/Vector.h"
 #include <array>
 #include <map>
+#include <memory>
 #include <vector>
 
 namespace tykal
@@ -33,12 +34,20 @@ enum class Shape { Plane = 0, Cube = 1, Sphere = 2, Cylinder = 3, Circle = 4, Co
 // these changes even when several instances share a GLB.
 using VertexEdits = std::map<std::size_t, math::Vec3>;
 
+struct Surface;
+struct MeshState
+{
+    // Extruded instances own their topology. Copies share an immutable snapshot
+    // until the next topology change. Position overrides stay per instance.
+    std::shared_ptr<const Surface> custom;
+    VertexEdits edits;
+};
+
 // Saved independently of imported assets. The anchor is the centre of the
 // footprint, so changing the height keeps the primitive on the floor.
-struct Primitive
+struct Primitive : MeshState
 {
     Shape shape = Shape::Cube;
-    VertexEdits edits;
     ObjectTransform transform{};
     double size = 1; // Plane width, cube edge, or radius for round shapes.
     double height = 1; // Depth for planes.

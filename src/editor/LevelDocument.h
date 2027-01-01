@@ -16,6 +16,7 @@ public:
     bool setLighting(int index, Vec3 color, double intensity) { return current.setLighting(index, color, intensity); }
     int createGeometry(const tykal::Primitive& p) { return current.createGeometry(p); }
     bool refineGeometry(int index, const tykal::Primitive& p) { return current.refineGeometry(index, p); }
+    bool extrude(EditMode& edit) { return edit.extrude(current); }
     void preview(EditMode& edit, GizmoDrag& gesture, tykal::math::Vec2 mouse) { edit.update(current, gesture, mouse); }
     void finish(EditMode& edit, bool accept) { edit.finish(current, accept); }
     int beginDrag(const std::vector<int>& indices, bool duplicate) { return current.beginDrag(indices, duplicate); }

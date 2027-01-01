@@ -99,6 +99,14 @@ For example, create a cube, press **Tab**, press **3**, select the top face and 
 
 Generated geometry keeps its quad faces and round caps. GLBs expose triangle faces and group corners at identical source positions within each placement. Edits are saved in the level, leaving the source GLB and other placements unchanged. Keep the original vertex ordering when replacing a GLB. Lights, missing models and objects with zero scale are skipped.
 
+### Extruding edges and faces
+
+In Edit Mode, choose **Edge (2)** or **Face (3)**, select the components and press **W**. Hold **Shift** as you start dragging a translation arrow. Edges extend into connected quads. Faces move out as a region, with new walls only around its boundary. The new rim or cap stays selected for another extrusion. A closed selection with no boundary cannot be extruded.
+
+**Shift+click** still toggles selection. An extrusion starts after the pointer crosses the Windows drag threshold. Press **Esc** or finish at zero displacement to discard it. The whole extrusion is a single undo step.
+
+With **Local** enabled in Face mode, the green **Y** handle follows the active face normal. Red and blue stay tangent to the face. When several faces are selected, the last one selected sets the direction for the group. On a nonplanar face the direction comes from the area-weighted triangle normals. Switch to **World** for fixed axes.
+
 ## Zoom to Selected
 
 Select a model or level shape, then press **Z** or choose **View → Zoom to Selected**. The camera eases into place over 0.35 seconds, keeping a margin around the selection. It preserves your viewing direction unless a horizontal surface would be nearly edge-on. Right-drag, use the movement keys or press **Esc** to interrupt the move.
@@ -124,7 +132,8 @@ Select one or more models or level shapes and release the right mouse button. Wi
 | Key | Tool | How to use it |
 | --- | --- | --- |
 | W | Translate | Drag an arrow along the selected axis. This is the starting tool. |
-| Shift + drag a translation arrow | Duplicate | Hold Shift as you start dragging to move a copy of the selection. The originals stay in place. Escape or finishing at the starting position discards the copy. Undo and Redo treat the entire operation as one edit. |
+| Shift + drag a translation arrow in Object Mode | Duplicate | Hold Shift as you start dragging to move a copy of the selection. The originals stay in place. Escape or finishing at the starting position discards the copy. Undo and Redo treat the entire operation as one edit. |
+| Shift + drag a translation arrow in Edit Mode | Extrude | Extend selected edges or faces. |
 | E | Rotate | Drag around a ring to rotate around its axis. |
 | R | Scale | Drag a square handle away from the pivot to enlarge along the selected axis or toward it to shrink. Drag the center square up or right to enlarge all axes together, down or left to shrink. |
 
@@ -166,9 +175,11 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-Levels with vertex edits use **version 8**. The vertices section stores only changed local coordinates by object and vertex index. Older editors cannot open version 8. Without vertex edits, levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Unedited shapes without lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
+Levels with extrusions use **version 9**. Each extruded placement stores its own surface with vertex positions, triangles and face groups. The original GLB stays unchanged and must still be available. Older editors cannot open version 9.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 8. Levels without geometry, lights or vertex edits use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+Levels with vertex edits and no extrusions use **version 8**. The vertices section stores only changed local coordinates by object and vertex index. Older editors cannot open version 8. Without vertex edits, levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Unedited shapes without lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
+
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 9. Levels without geometry, lights or vertex edits use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3

@@ -124,6 +124,124 @@ void testAssetMove(const fs::path& assets)
     check(live.erase(0), "Could not remove missing placement");
 }
 
+void testExtrusion(const fs::path& root)
+{
+    using namespace editor;
+    using namespace tykal::math;
+    Scene scene;
+    const auto view = Camera({3, 3, 6}, -0.46, -0.42).projection(800, 600);
+    scene.createGeometry({tykal::Shape::Cube, {0, -0.5, 0}});
+    scene.markSaved();
+    EditMode edit;
+    check(edit.enter(scene, {0}), "Enter edit mode");
+    edit.setKind(Component::Face);
+    const Vec3 expected[] = {-axisY, axisZ, axisX, -axisZ, -axisX, axisY};
+    for (int i = 0; i < 6; ++i) {
+        edit.select(i, false);
+        const auto angles = edit.pivot(scene)->rotationDegrees;
+        check(distance(Transform({}, angles, {1, 1, 1}).y, expected[i]) < 1e-9, "Cube face orientation");
+    }
+    edit.select(5, false);
+    const auto drag = [&](bool accept, bool local, double distance) {
+        const auto pivot = *edit.pivot(scene);
+        const Gizmo handles(view, pivot.position, 1, GizmoMode::Translate, pivot.rotationDegrees,
+                            {false, local});
+        check(handles.handles[1].length > 0, "Missing translation handle");
+        GizmoDrag gesture{handles, handles.center, pivot, 1};
+        check(edit.extrude(scene), "Start extrusion");
+        edit.update(scene, gesture, handles.center + handles.handles[1].direction * distance);
+        edit.finish(scene, accept);
+    };
+    drag(false, true, 30);
+    drag(true, true, 0);
+    check(!scene.changed() && !scene.meshState(0).custom && edit.faces.size() == 6 &&
+          edit.selection.active() == 5, "Cancel or zero distance left extrusion behind");
+    const auto top = edit.pivot(scene)->position;
+    drag(true, true, 35);
+    check(edit.vertices.size() == 12 && edit.faces.size() == 10 && edit.edges.size() == 20 &&
+          edit.pivot(scene)->position.y > top.y && edit.selection.active() == 5, "Extruded cube cap");
+    const auto redo = [&](bool forward) {
+        const auto* step = scene.topologyHistory(!forward);
+        check(step != nullptr, "Missing topology history");
+        if (forward) scene.redo();
+        else scene.undo();
+        edit.restore(scene, *step, forward);
+    };
+    redo(false);
+    check(!scene.changed() && edit.faces.size() == 6, "Undo extrusion in one step");
+    redo(true);
+    drag(true, true, 25);
+    check(edit.faces.size() == 14 && edit.vertices.size() == 16, "Repeated extrusion");
+    redo(false);
+    redo(false);
+    edit.select(1, true);
+    drag(true, false, 25);
+    check(edit.faces.size() == 12 && edit.vertices.size() == 14 && edit.selection.multiple(),
+          "Adjacent faces must have six perimeter walls");
+    redo(false);
+
+    auto pose = *scene.pose(0);
+    pose.scale = {-1.4, 0.8, 1.9};
+    pose.shear = {0.23, -0.3, 0.4};
+    pose.rotationDegrees = {13, -20, 24};
+    scene.setTransform(0, pose);
+    edit.enter(scene, {0});
+    edit.setKind(Component::Face);
+    edit.select(5, false);
+    edit.select(1, true);
+    const auto pivot = *edit.pivot(scene);
+    const Vec3 normal = Transform({}, pivot.rotationDegrees, {1, 1, 1}).y;
+    const Transform basis({}, pose.rotationDegrees, pose.scale, pose.shear);
+    check(std::abs(dot(basis.x, normal)) < 1e-9 && std::abs(dot(basis.y, normal)) < 1e-9 &&
+          dot(normal, basis.z) > 0, "Active face normal on mirrored and sheared object");
+    drag(true, true, 32);
+    const auto motion = edit.pivot(scene)->position - pivot.position;
+    check(length(cross(motion, normal)) < 1e-9 && dot(motion, normal) > 0, "Local extrusion direction");
+
+    scene.load(root, {}, {{tykal::Shape::Plane}});
+    edit.enter(scene, {0});
+    edit.setKind(Component::Edge);
+    edit.select(0, false);
+    edit.select(1, true);
+    drag(true, false, 25);
+    check(edit.vertices.size() == 7 && edit.faces.size() == 3 && edit.selection.multiple(),
+          "Two adjacent edge extrusions should share one corner");
+    drag(true, false, 20);
+    check(edit.vertices.size() == 10 && edit.faces.size() == 5, "New rim edges selected");
+    const auto plane = scene.geometry()[0].primitive;
+    const auto file = root / "Extruded.glb";
+    writeTriangle(file);
+    scene.load(root, {{file.filename(), {-1, -2, -3}}, {file.filename(), {}}}, {plane});
+    edit.enter(scene, {0});
+    edit.setKind(Component::Face);
+    edit.select(0, false);
+    drag(true, true, 22);
+    check(edit.faces.size() == 4 && !scene.instances()[1].custom, "Independent GLB extrusion");
+    tykal::Level level{};
+    level.models = scene.instances();
+    level.geometry.push_back(plane);
+    const auto path = root / "Extrusion.lvl";
+    tykal::writeLevel(path, level, tykal::SaveMode::Create);
+    const auto loaded = tykal::readLevel(path);
+    scene.load(root, loaded.models, loaded.geometry);
+    check(edit.enter(scene, {0, 2}) && edit.faces.size() == 9 && edit.vertices.size() == 16 &&
+          !scene.instances()[1].custom && scene.edits(0).size() == 3, "Custom topology round trip");
+    edit.setKind(Component::Face);
+    edit.select(0, false);
+    edit.select(4, true);
+    drag(true, false, 18);
+    check(edit.faces.size() == 16 && edit.selection.multiple(), "Extrude GLB and plane together");
+    redo(false);
+    check(edit.faces.size() == 9 && edit.selection.multiple(), "Restore mixed extrusion selection");
+    auto bad = std::make_shared<tykal::Surface>(*plane.custom);
+    bad->triangles.front()[0] = 999;
+    level.geometry[0].custom = bad;
+    bool rejected = false;
+    try { tykal::writeLevel(path, level, tykal::SaveMode::Replace); }
+    catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "Invalid topology was accepted");
+}
+
 void testComponents(const fs::path& root)
 {
     using namespace editor;
@@ -616,6 +734,7 @@ int main()
         ("tykal-models-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!fs::create_directory(root)) return 1;
     try {
+        testExtrusion(root);
         testComponents(root);
         testAssetMove(root / "MoveTest");
         test(root);

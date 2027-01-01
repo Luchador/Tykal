@@ -248,11 +248,14 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         };
         int index = 0;
         for (const auto& instance : scene.instances()) {
-            if (const auto* mesh = scene.mesh(instance.filename)) drawObject(index, instance, *mesh);
+            if (const auto* mesh = scene.mesh(instance.filename)) {
+                if (instance.custom) drawObject(index, instance, *instance.custom);
+                else drawObject(index, instance, *mesh);
+            }
             ++index;
         }
         for (const auto& object : scene.geometry()) {
-            drawObject(index++, object.primitive.transform, object.surface);
+            drawObject(index++, object.primitive.transform, object.primitive.custom ? *object.primitive.custom : object.surface);
         }
         if (edit) {
             editOverlay(*edit, scene, view, axisWidth, width, height, pixels, stride, depths, owners);

@@ -289,14 +289,21 @@ struct Editor
         MapWindowPoints(frame, viewport, &mouse, 1);
         auto& drag = *axisDrag;
         const Gizmo::Vec2 point{double(mouse.x), double(mouse.y)};
+        if (shiftPick && std::abs(point.x - drag.start.x) < GetSystemMetrics(SM_CXDRAG) &&
+            std::abs(point.y - drag.start.y) < GetSystemMetrics(SM_CYDRAG)) return;
         if (edit.active()) {
+            if (shiftPick) {
+                if (!document.extrude(edit)) {
+                    finishGizmoDrag(false);
+                    return;
+                }
+                shiftPick.reset();
+            }
             document.preview(edit, drag, point);
             navigation.dirty = true;
             return;
         }
         if (shiftPick) {
-            if (std::abs(point.x - drag.start.x) < GetSystemMetrics(SM_CXDRAG) &&
-                std::abs(point.y - drag.start.y) < GetSystemMetrics(SM_CYDRAG)) return;
             const bool duplicate = drag.gizmo.mode == GizmoMode::Translate;
             if (document.beginDrag(objects.indices(), duplicate) < 0) {
                 finishGizmoDrag(false);
@@ -319,7 +326,8 @@ struct Editor
         shiftPick.reset();
         axisDrag.reset();
         if (edit.active()) {
-            document.finish(edit, accept);
+            if (!toggle) document.finish(edit, accept);
+            else if (accept && *toggle >= 0) edit.select(*toggle, true);
             if (GetCapture() == frame) ReleaseCapture();
             hotAxis = -1;
             navigation.dirty = true;
@@ -420,7 +428,8 @@ struct Editor
             const int picked = sceneRenderer.pick(GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam),
                                                   area.right, area.bottom);
             const bool shift = (msg.wParam & MK_SHIFT) != 0;
-            if (edit.active() && (axis < 0 || shift)) {
+            const bool canExtrude = edit.kind != Component::Vertex && mode == GizmoMode::Translate;
+            if (edit.active() && (axis < 0 || (shift && !canExtrude))) {
                 edit.select(picked, shift);
                 hotAxis = -1;
                 navigation.dirty = true;
@@ -435,8 +444,8 @@ struct Editor
                         ReleaseCapture();
                         return true;
                     }
-                    if (edit.active()) edit.begin(document.scene());
-                    else if (shift) shiftPick = picked;
+                    if (shift) shiftPick = picked;
+                    else if (edit.active()) edit.begin(document.scene());
                     else creation.close();
                     axisDrag = GizmoDrag{handles, mouse, *pivot, axis};
                     navigation.dirty = true;
@@ -942,9 +951,15 @@ struct Editor
                 const bool undo = LOWORD(wParam) == IDM_EDIT_UNDO;
                 if (undo ? document.scene().canUndo() : document.scene().canRedo()) {
                     SetFocus(viewport);
+                    const auto* topology = document.scene().topologyHistory(undo);
                     const bool keepEditing = edit.active() && document.scene().vertexHistory(undo);
                     const int restored = undo ? document.undo() : document.redo();
-                    if (keepEditing && edit.triangleFaces.count(restored)) {
+                    if (topology && edit.active() && objects.indices() == topology->objects) {
+                        edit.restore(document.scene(), *topology, !undo);
+                        toolbar.setMode(int(edit.kind));
+                        hotAxis = -1;
+                        navigation.dirty = true;
+                    } else if (keepEditing && edit.triangleFaces.count(restored)) {
                         hotAxis = -1;
                         navigation.dirty = true;
                     } else refreshOutliner(restored, true);

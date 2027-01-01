@@ -70,17 +70,48 @@ void Scene::forgetModel(const fs::path& name)
     }
 }
 
+const tykal::MeshState& Scene::meshState(int object) const
+{
+    if (size_t(object) < placed.size()) return placed[object];
+    return solids[size_t(object) - placed.size()].primitive;
+}
+
+void Scene::applyTopology(const TopologyEdit& edit, bool forward)
+{
+    for (const auto& change : edit.changes) {
+        const auto i = size_t(change.object);
+        auto& state = i < placed.size() ? static_cast<tykal::MeshState&>(placed[i]) :
+            static_cast<tykal::MeshState&>(solids[i - placed.size()].primitive);
+        state = forward ? change.after : change.before;
+    }
+}
+
+void Scene::commitTopology(TopologyEdit edit)
+{
+    for (auto& change : edit.changes) change.after = meshState(change.object);
+    record(std::move(edit));
+}
+
+const Scene::TopologyEdit* Scene::topologyHistory(bool undoing) const
+{
+    if (!(undoing ? canUndo() : canRedo())) return nullptr;
+    return std::get_if<TopologyEdit>(&history[undoing ? cursor - 1 : cursor]);
+}
+
 const tykal::VertexEdits& Scene::edits(int object) const
 {
-    return size_t(object) < placed.size() ? placed[object].edits : solids[size_t(object) - placed.size()].primitive.edits;
+    return meshState(object).edits;
 }
 
 const std::vector<tykal::math::Vec3>* Scene::positions(int object) const
 {
     if (object < 0 || object >= firstLight()) return nullptr;
-    if (size_t(object) >= placed.size()) return &solids[size_t(object) - placed.size()].surface.positions;
+    const auto& custom = meshState(object).custom;
+    if (size_t(object) >= placed.size())
+        return custom ? &custom->positions : &solids[size_t(object) - placed.size()].surface.positions;
     const auto* model = mesh(placed[object].filename);
-    return model ? &model->positions : nullptr;
+    if (!model) return nullptr;
+    return custom ? &custom->positions : &model->positions;
 }
 
 void Scene::applyVertices(const VertexBatch& changes, bool forward)
@@ -261,6 +292,11 @@ void Scene::record(Change change)
 int Scene::replay(const Change& change, bool forward)
 {
     restored.clear();
+    if (const auto* edit = std::get_if<TopologyEdit>(&change)) {
+        applyTopology(*edit, forward);
+        restored = edit->objects;
+        return restored.back();
+    }
     if (const auto* batch = std::get_if<VertexBatch>(&change)) {
         applyVertices(*batch, forward);
         for (const auto& vertex : *batch)

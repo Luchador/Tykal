@@ -32,10 +32,34 @@ void validate(const Level& level)
             if (index >= limit || !std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
                 throw std::runtime_error("Invalid vertex edit.");
     };
-    for (const auto& model : level.models) checkEdits(model.edits, UINT32_MAX);
+    const auto checkMesh = [&](const MeshState& state, size_t originalCount) {
+        if (!state.custom) {
+            checkEdits(state.edits, originalCount);
+            return;
+        }
+        const auto& surface = *state.custom;
+        const auto count = surface.positions.size();
+        if (!count || count > INT32_MAX || surface.triangles.empty())
+            throw std::runtime_error("Invalid custom surface.");
+        for (const auto& p : surface.positions)
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                throw std::runtime_error("Invalid surface position.");
+        size_t remaining = surface.triangles.size();
+        for (int size : surface.faceSizes) {
+            if (size <= 0 || size_t(size) > remaining) throw std::runtime_error("Invalid face size.");
+            remaining -= size;
+        }
+        if (remaining) throw std::runtime_error("Incomplete surface.");
+        for (const auto& triangle : surface.triangles)
+            for (int index : triangle)
+                if (index < 0 || size_t(index) >= count) throw std::runtime_error("Invalid surface index.");
+        checkEdits(state.edits, count);
+    };
+    for (const auto& model : level.models) checkMesh(model, UINT32_MAX);
     for (const auto& primitive : level.geometry) {
         if (!primitive.valid()) throw std::runtime_error("Invalid level geometry.");
-        if (!primitive.edits.empty()) checkEdits(primitive.edits, buildLocalSurface(primitive).positions.size());
+        checkMesh(primitive, primitive.custom || primitive.edits.empty() ? 0 :
+                  buildLocalSurface(primitive).positions.size());
     }
     if (!validLights(level.lights)) throw std::runtime_error("Invalid light settings or too many lights.");
     for (const auto& instance : level.models) {
@@ -99,7 +123,7 @@ Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version < 1 || version > 8) throw std::runtime_error("Unsupported level format version.");
+    if (version < 1 || version > 9) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
@@ -195,6 +219,39 @@ Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
             if (!edits.emplace(index, point).second) throw std::runtime_error("Duplicate vertex edit.");
         }
     }
+    if (version >= 9) {
+        size_t count;
+        const auto objects = result.models.size() + result.geometry.size();
+        if (!(input >> std::setw(32) >> tag >> count) || tag != "surfaces" || count > objects)
+            throw std::runtime_error("Invalid surface count.");
+        for (size_t i = 0; i < count; ++i) {
+            size_t object, points, faces;
+            if (!(input >> std::setw(32) >> tag >> object >> points >> faces) || tag != "surface" ||
+                object >= objects || points > INT32_MAX || faces > INT32_MAX)
+                throw std::runtime_error("Invalid custom surface.");
+            auto& slot = object < result.models.size() ? result.models[object].custom :
+                         result.geometry[object - result.models.size()].custom;
+            if (slot) throw std::runtime_error("Duplicate custom surface.");
+            auto mesh = std::make_shared<Surface>();
+            for (size_t v = 0; v < points; ++v) {
+                math::Vec3 p;
+                if (!(input >> p.x >> p.y >> p.z)) throw std::runtime_error("Missing surface vertex.");
+                mesh->positions.push_back(p);
+            }
+            for (size_t j = 0; j < faces; ++j) {
+                int size;
+                if (!(input >> std::setw(32) >> tag >> size) || tag != "face" || size < 1)
+                    throw std::runtime_error("Invalid surface face.");
+                mesh->faceSizes.push_back(size);
+                for (int k = 0; k < size; ++k) {
+                    std::array<int, 3> tri{};
+                    if (!(input >> tri[0] >> tri[1] >> tri[2])) throw std::runtime_error("Missing triangle.");
+                    mesh->triangles.push_back(tri);
+                }
+            }
+            slot = std::move(mesh);
+        }
+    }
     input >> std::ws;
     if (input.bad() || !input.eof()) throw std::runtime_error("Unexpected level data.");
     validate(result);
@@ -254,12 +311,15 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
         size_t editCount = 0;
         for (const auto& m : level.models) editCount += m.edits.size();
         for (const auto& p : level.geometry) editCount += p.edits.size();
-        const bool lightSection = editCount || !level.lights.empty();
+        size_t surfaceCount = 0;
+        for (const auto& m : level.models) if (m.custom) ++surfaceCount;
+        for (const auto& p : level.geometry) if (p.custom) ++surfaceCount;
+        const bool lightSection = surfaceCount || editCount || !level.lights.empty();
         const bool shear = lightSection || !level.geometry.empty() || std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
             return m.shear.x != 0 || m.shear.y != 0 || m.shear.z != 0;
         });
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL " << (editCount ? 8 : lightSection ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL " << (surfaceCount ? 9 : editCount ? 8 : lightSection ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
         out << "models " << level.models.size() << '\n';
         for (const auto& model : level.models) {
@@ -295,7 +355,7 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
                     << c.x << ' ' << c.y << ' ' << c.z << ' ' << light.intensity << '\n';
             }
         }
-        if (editCount) {
+        if (editCount || surfaceCount) {
             out << "vertices " << editCount << '\n';
             size_t object = 0;
             const auto writeEdits = [&](const VertexEdits& edits) {
@@ -305,6 +365,28 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
             };
             for (const auto& m : level.models) writeEdits(m.edits);
             for (const auto& p : level.geometry) writeEdits(p.edits);
+        }
+        if (surfaceCount) {
+            out << "surfaces " << surfaceCount << '\n';
+            size_t object = 0;
+            const auto writeSurface = [&](const MeshState& state) {
+                const auto id = object++;
+                if (!state.custom) return;
+                const auto& mesh = *state.custom;
+                out << "surface " << id << ' ' << mesh.positions.size() << ' ' << mesh.faceSizes.size() << '\n';
+                for (auto p : mesh.positions) out << p.x << ' ' << p.y << ' ' << p.z << '\n';
+                size_t index = 0;
+                for (int size : mesh.faceSizes) {
+                    out << "face " << size;
+                    for (int i = 0; i < size; ++i) {
+                        const auto& t = mesh.triangles[index++];
+                        out << ' ' << t[0] << ' ' << t[1] << ' ' << t[2];
+                    }
+                    out << '\n';
+                }
+            };
+            for (const auto& m : level.models) writeSurface(m);
+            for (const auto& p : level.geometry) writeSurface(p);
         }
         out.close();
         if (!out) throw std::runtime_error("Failed to write the level data.");
