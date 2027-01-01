@@ -78,6 +78,7 @@ struct Surface
     std::vector<math::Vec3> positions;
     std::vector<std::array<int, 3>> triangles;
     std::vector<int> faceSizes; // Consecutive triangle counts for logical faces.
+    std::vector<std::array<int, 2>> looseEdges; // Edges with no incident face.
 };
 
 Surface buildLocalSurface(const Primitive& primitive);

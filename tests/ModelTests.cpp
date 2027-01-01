@@ -124,6 +124,121 @@ void testAssetMove(const fs::path& assets)
     check(live.erase(0), "Could not remove missing placement");
 }
 
+void testDeleteAndFill(const fs::path& root)
+{
+    using namespace editor;
+    using namespace tykal::math;
+    Scene scene;
+    EditMode edit;
+    const auto reset = [&](tykal::Shape shape, Component type) {
+        scene.load(root, {}, {{shape}});
+        check(edit.enter(scene, {0}), "Enter mesh edit");
+        edit.setKind(type);
+    };
+    const auto replay = [&](bool forward) {
+        const auto* step = scene.topologyHistory(!forward);
+        check(step != nullptr, "Missing topology operation");
+        if (forward) scene.redo();
+        else scene.undo();
+        edit.restore(scene, *step, forward);
+    };
+    reset(tykal::Shape::Cube, Component::Face);
+    edit.select(5, false);
+    check(edit.deleteSelected(scene) && edit.faces.size() == 5 && edit.edges.size() == 12 &&
+          edit.vertices.size() == 8, "Deleting cube top removed boundary");
+    edit.setKind(Component::Vertex);
+    for (int id : {4, 6, 7, 5}) edit.select(id, true);
+    check(!edit.fillFace(scene) && edit.kind == Component::Face && edit.faces.size() == 6 &&
+          edit.faces[edit.selection.active()].size() == 4, "Fill unordered corners of cube");
+    check(distance(Transform({}, edit.pivot(scene)->rotationDegrees, {1, 1, 1}).y, axisY) < 1e-9,
+          "Filled face normal");
+    replay(false);
+    check(edit.kind == Component::Vertex && edit.selection.indices().size() == 4 &&
+          edit.faces.size() == 5, "Restore vertex selection");
+    replay(false);
+    check(edit.kind == Component::Face && edit.selection.active() == 5 && !scene.changed(),
+          "Restore deleted face and clean save point");
+    replay(true);
+    replay(true);
+    check(edit.kind == Component::Face && edit.faces.size() == 6, "Redo fill");
+    edit.setKind(Component::Vertex);
+    for (int id : {4, 5, 6, 7}) edit.select(id, true);
+    check(edit.fillFace(scene) && edit.faces.size() == 6, "Reject duplicate face");
+    edit.select(0, false);
+    check(edit.deleteSelected(scene) && edit.faces.size() == 3 && edit.vertices.size() == 7 &&
+          edit.edges.size() == 9, "Delete vertex and incident faces and edges");
+    replay(false);
+    check(edit.kind == Component::Vertex && edit.selection.active() == 0, "Undo vertex removal");
+    edit.setKind(Component::Edge);
+    edit.select(0, false);
+    check(edit.deleteSelected(scene) && edit.faces.size() == 4 && edit.edges.size() == 11 &&
+          edit.vertices.size() == 8, "Delete edge and incident faces");
+
+    reset(tykal::Shape::Plane, Component::Face);
+    edit.select(0, false);
+    check(edit.deleteSelected(scene) && edit.faces.empty() && edit.edges.size() == 4, "Loose plane edges");
+    const auto save = [&](const char* filename) {
+        tykal::Level level{};
+        level.geometry.push_back(scene.geometry().front().primitive);
+        const auto file = root / filename;
+        tykal::writeLevel(file, level, tykal::SaveMode::Create);
+        auto loaded = tykal::readLevel(file);
+        scene.load(root, {}, loaded.geometry);
+        check(edit.enter(scene, {0}), "Reload edited mesh");
+    };
+    save("Wire.lvl");
+    check(edit.edges.size() == 4 && edit.faces.empty(), "Loose edge round trip");
+    edit.setKind(Component::Edge);
+    for (int id : {2, 0, 3, 1}) edit.select(id, true);
+    check(!edit.fillFace(scene) && edit.faces.size() == 1 && edit.edges.size() == 4 &&
+          scene.meshState(0).custom->looseEdges.empty(), "Fill closed edge loop");
+    replay(false);
+    edit.select(0, false);
+    edit.select(1, true);
+    check(!edit.fillFace(scene) && edit.faces.front().size() == 3 && edit.edges.size() == 5,
+          "Close an open two-edge chain");
+    replay(false);
+    edit.select(0, false);
+    edit.select(3, true);
+    check(!edit.fillFace(scene) && edit.faces.front().size() == 4, "Bridge opposite edges");
+    edit.setKind(Component::Vertex);
+    for (int i = 0; i < 4; ++i) edit.select(i, true);
+    check(edit.deleteSelected(scene) && edit.vertices.empty(), "Delete all vertices");
+    replay(false);
+    check(edit.vertices.size() == 4, "Undo empty mesh");
+    replay(true);
+    save("Empty.lvl");
+    check(edit.vertices.empty() && edit.faces.empty(), "Reload empty mesh");
+
+    auto custom = std::make_shared<tykal::Surface>();
+    custom->positions = {{0,0,0},{2,0,0},{2,2,0},{1,0.6,0},{0,2,0}};
+    tykal::Primitive polygon;
+    polygon.custom = custom;
+    scene.load(root, {}, {polygon});
+    edit.enter(scene, {0});
+    for (int id : {0, 2, 1, 4}) edit.select(id, true);
+    check(edit.fillFace(scene) && !scene.changed(), "Reject crossed outline without history");
+    edit.select(-1, false);
+    for (int id : {0, 1, 2, 3, 4}) edit.select(id, true);
+    check(!edit.fillFace(scene) && edit.faces.size() == 1 && edit.edges.size() == 5 &&
+          scene.meshState(0).custom->triangles.size() == 3, "Concave polygon fill");
+    save("Concave.lvl");
+    check(edit.faces.size() == 1 && edit.edges.size() == 5, "Preserve polygon grouping");
+
+    writeTriangle(root / "Fill.glb");
+    scene.load(root, {{"Fill.glb", {}}, {"Fill.glb", {}}}, {{tykal::Shape::Plane}});
+    edit.enter(scene, {0, 2});
+    for (int id : {0, 1, 3}) edit.select(id, true);
+    check(edit.fillFace(scene) && !scene.changed(), "Reject cross-object fill");
+    edit.setKind(Component::Face);
+    edit.select(0, false);
+    edit.select(1, true);
+    check(edit.deleteSelected(scene) && edit.faces.empty() && !scene.meshState(1).custom,
+          "Multi-object delete modified an unselected instance");
+    replay(false);
+    check(edit.faces.size() == 2 && edit.selection.multiple(), "Multi-object deletion undo");
+}
+
 void testExtrusion(const fs::path& root)
 {
     using namespace editor;
@@ -734,6 +849,7 @@ int main()
         ("tykal-models-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!fs::create_directory(root)) return 1;
     try {
+        testDeleteAndFill(root);
         testExtrusion(root);
         testComponents(root);
         testAssetMove(root / "MoveTest");

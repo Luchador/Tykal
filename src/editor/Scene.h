@@ -9,6 +9,7 @@
 
 namespace editor
 {
+enum class Component { Vertex, Edge, Face };
 struct GizmoDrag;
 
 class Scene
@@ -44,7 +45,7 @@ public:
         };
         std::vector<Change> changes;
         std::vector<int> objects, editable, beforeSelection, afterSelection;
-        bool faces = false;
+        Component beforeKind = Component::Vertex, afterKind = Component::Vertex;
     };
     const tykal::MeshState& meshState(int object) const;
     void applyTopology(const TopologyEdit& edit, bool forward);

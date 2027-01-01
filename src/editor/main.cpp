@@ -344,6 +344,21 @@ struct Editor
         navigation.dirty = true;
     }
 
+    void fillFace()
+    {
+        if (!edit.active() || edit.kind == Component::Face || axisDrag || GetCapture() ||
+            !dragging.empty() || navigation.isLooking()) return;
+        navigation.stopZoom();
+        SetFocus(viewport);
+        if (const auto* message = document.fillFace(edit)) {
+            MessageBoxW(frame, message, L"Fill Face", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        toolbar.setMode(int(edit.kind));
+        hotAxis = -1;
+        navigation.dirty = true;
+    }
+
     bool handleSelection(const MSG& msg)
     {
         if (msg.message == WM_MOUSEWHEEL && navigation.isLooking() &&
@@ -455,9 +470,22 @@ struct Editor
             selectObject(picked, shift);
             return false;
         }
-        if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE &&
+        if (msg.message == WM_KEYDOWN && edit.active() &&
+            (msg.hwnd == viewport || msg.hwnd == outliner.body || msg.hwnd == frame) &&
+            !navigation.isLooking() && !(GetKeyState(VK_CONTROL) & 0x8000) &&
+            !(GetKeyState(VK_MENU) & 0x8000) && (msg.wParam == 'F' || msg.wParam == VK_DELETE)) {
+            if (!(msg.lParam & (1L << 30))) {
+                if (msg.wParam == 'F') fillFace();
+                else if (document.deleteSelected(edit)) {
+                    navigation.stopZoom();
+                    hotAxis = -1;
+                    navigation.dirty = true;
+                }
+            }
+            return true;
+        }
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_DELETE && !edit.active() &&
             (msg.hwnd == viewport || msg.hwnd == outliner.body)) {
-            if (edit.active()) return true;
             if (!(msg.lParam & (1L << 30)) && document.erase(frame, selectedIndex(), navigation.camera)) {
                 refreshOutliner();
             }
@@ -918,6 +946,12 @@ struct Editor
         }
         case WM_INITMENUPOPUP: {
             const auto popup = reinterpret_cast<HMENU>(wParam);
+            if (popup == GetSubMenu(GetMenu(frame), 3) || popup == GetSubMenu(GetMenu(frame), 4)) {
+                const bool vertex = popup == GetSubMenu(GetMenu(frame), 3);
+                const auto tool = vertex ? Component::Vertex : Component::Edge;
+                const bool allowed = edit.active() && edit.kind == tool && edit.canFill() && !axisDrag;
+                EnableMenuItem(popup, vertex ? IDM_VERTEX_FILL : IDM_EDGE_FILL, allowed ? MF_ENABLED : MF_GRAYED);
+            }
             if (popup == GetSubMenu(GetMenu(frame), 2)) {
                 EnableMenuItem(popup, IDM_VIEW_ZOOM_SELECTED, objects.active() >= 0 ? MF_ENABLED : MF_GRAYED);
             }
@@ -929,6 +963,10 @@ struct Editor
             break;
         }
         case WM_COMMAND:
+            if (LOWORD(wParam) == IDM_VERTEX_FILL || LOWORD(wParam) == IDM_EDGE_FILL) {
+                fillFace();
+                return 0;
+            }
             if (LOWORD(wParam) >= IDC_EDIT_MODE && LOWORD(wParam) <= IDC_FACE_MODE && HIWORD(wParam) == BN_CLICKED) {
                 changeMode(LOWORD(wParam));
                 return 0;

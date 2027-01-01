@@ -16,6 +16,8 @@ public:
     bool setLighting(int index, Vec3 color, double intensity) { return current.setLighting(index, color, intensity); }
     int createGeometry(const tykal::Primitive& p) { return current.createGeometry(p); }
     bool refineGeometry(int index, const tykal::Primitive& p) { return current.refineGeometry(index, p); }
+    bool deleteSelected(EditMode& edit) { return edit.deleteSelected(current); }
+    const wchar_t* fillFace(EditMode& edit) { return edit.fillFace(current); }
     bool extrude(EditMode& edit) { return edit.extrude(current); }
     void preview(EditMode& edit, GizmoDrag& gesture, tykal::math::Vec2 mouse) { edit.update(current, gesture, mouse); }
     void finish(EditMode& edit, bool accept) { edit.finish(current, accept); }

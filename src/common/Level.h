@@ -55,7 +55,7 @@ inline bool validLights(const std::vector<Light>& lights)
     return directional <= 2 && ambient <= 1;
 }
 
-// Source format v3, v4 with shear, v5/v6 with geometry, v7 with lights, v8 with vertex edits, or v9 with custom surfaces. Positions are in metres. Camera angles are in radians.
+// Source format v3, v4 with shear, v5/v6 with geometry, v7 with lights, v8 with vertex edits, v9 with custom surfaces, or v10 with loose edges or empty surfaces. Positions are in metres. Camera angles are in radians.
 struct Level
 {
     math::Vec3 editorEye;

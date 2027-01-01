@@ -11,7 +11,7 @@ bool EditMode::enter(const Scene& scene, const std::vector<int>& objects)
     targets = objects;
     for (int object : objects) {
         const auto* points = scene.positions(object);
-        if (!points || points->empty()) continue;
+        if (!points) continue;
         const auto& pose = *scene.pose(object);
         const Transform basis(pose.position, pose.rotationDegrees, pose.scale, pose.shear);
         const double det = dot(basis.x, cross(basis.y, basis.z));
@@ -67,6 +67,10 @@ bool EditMode::enter(const Scene& scene, const std::vector<int>& objects)
         };
         if (custom) {
             build(custom->triangles, custom->faceSizes);
+            for (const auto& edge : custom->looseEdges) {
+                const int a = ids[edge[0]], b = ids[edge[1]];
+                if (seen.insert(std::minmax(a, b)).second) edges.push_back({a, b});
+            }
         } else if (size_t(object) < scene.instances().size()) {
             build(scene.mesh(scene.instances()[object].filename)->triangles, {});
         } else {
@@ -96,7 +100,8 @@ void EditMode::select(int id, bool toggle)
 
 void EditMode::selectAll(const std::vector<int>& ids)
 {
-    const auto count = kind == Component::Edge ? edges.size() : faces.size();
+    const auto count = kind == Component::Vertex ? vertices.size() :
+                       kind == Component::Edge ? edges.size() : faces.size();
     for (int id : ids) if (size_t(id) < count) selection.select(id, true);
     gatherVertices();
 }
@@ -168,11 +173,8 @@ bool EditMode::extrude(Scene& scene)
         std::map<Side, Edge> walls;
         std::map<int, size_t> caps;
     };
-    Scene::TopologyEdit step;
-    step.objects = targets;
-    for (const auto& entry : bases) step.editable.push_back(entry.first);
-    step.faces = kind == Component::Face;
-    step.beforeSelection = selection.indices();
+    auto step = startEdit();
+    const bool faceMode = kind == Component::Face;
     std::map<int, Part> parts;
     for (int id : selectedVertices) parts.try_emplace(vertices[id].object);
     for (size_t i = 0; i < vertices.size(); ++i) {
@@ -188,10 +190,26 @@ bool EditMode::extrude(Scene& scene)
             (*scene.positions(vertex.object))[index] : value->second);
     }
 
+    // Preserve other loose edges. An extruded loose edge becomes a side of its new quad.
+    for (auto& [object, part] : parts) {
+        const auto& source = scene.meshState(object).custom;
+        if (!source) continue;
+        std::set<Side> consumed;
+        if (!faceMode) {
+            for (int id : selection.indices()) {
+                const auto edge = edges[id];
+                if (vertices[edge.a].object == object)
+                    consumed.insert(std::minmax(part.local.at(edge.a), part.local.at(edge.b)));
+            }
+        }
+        for (const auto& edge : source->looseEdges)
+            if (!consumed.count(std::minmax(edge[0], edge[1]))) part.mesh->looseEdges.push_back(edge);
+    }
+
     // Count undirected edges, retaining winding for the connecting quads.
     // Shared edges and internal triangulation diagonals produce no wall.
     std::map<Side, int> uses;
-    if (!step.faces) {
+    if (!faceMode) {
         for (int id : selection.indices()) {
             auto edge = edges[id];
             parts.at(vertices[edge.a].object).walls.emplace(std::minmax(edge.a, edge.b), edge);
@@ -199,14 +217,14 @@ bool EditMode::extrude(Scene& scene)
     }
     for (size_t i = 0; i < faces.size(); ++i) {
         auto found = parts.find(vertices[faces[i].front()].object);
-        if (found == parts.end() || (step.faces && !selection.contains(int(i)))) continue;
+        if (found == parts.end() || (faceMode && !selection.contains(int(i)))) continue;
         auto& walls = found->second.walls;
         for (const auto& tri : faceTriangles[i]) {
             for (int j = 0; j < 3; ++j) {
                 const int a = tri[j], b = tri[(j + 1) % 3];
                 if (a == b) continue;
                 const Side key = std::minmax(a, b);
-                if (step.faces) {
+                if (faceMode) {
                     if (++uses[key] == 1) walls[key] = {a, b};
                     else walls.erase(key);
                 } else if (walls.count(key) && ++uses[key] == 1) {
@@ -231,7 +249,7 @@ bool EditMode::extrude(Scene& scene)
         auto found = parts.find(vertices[faces[i].front()].object);
         if (found == parts.end()) continue;
         auto& part = found->second;
-        const bool cap = step.faces && selection.contains(int(i));
+        const bool cap = faceMode && selection.contains(int(i));
         if (cap) part.caps[int(i)] = part.mesh->triangles.size();
         part.mesh->faceSizes.push_back(int(faceTriangles[i].size()));
         for (auto tri : faceTriangles[i]) {
@@ -257,7 +275,7 @@ bool EditMode::extrude(Scene& scene)
     next.kind = kind;
     // Preserve selection order so the active face continues to define local axes.
     std::map<std::tuple<int, size_t, size_t>, int> edgeIds;
-    if (!step.faces) {
+    if (!faceMode) {
         for (size_t i = 0; i < next.edges.size(); ++i) {
             const auto e = next.edges[i];
             const auto& a = next.vertices[e.a];
@@ -266,7 +284,7 @@ bool EditMode::extrude(Scene& scene)
         }
     }
     for (int id : step.beforeSelection) {
-        if (step.faces) {
+        if (faceMode) {
             const int object = vertices[faces[id].front()].object;
             step.afterSelection.push_back(next.triangleFaces.at(object).at(parts.at(object).caps.at(id)));
         } else {
@@ -287,7 +305,7 @@ bool EditMode::extrude(Scene& scene)
 void EditMode::restore(const Scene& scene, const Scene::TopologyEdit& step, bool forward)
 {
     enter(scene, step.objects);
-    kind = step.faces ? Component::Face : Component::Edge;
+    kind = forward ? step.afterKind : step.beforeKind;
     // A deleted GLB can change the component numbering between history steps.
     std::vector<int> available;
     for (const auto& entry : bases) available.push_back(entry.first);

@@ -160,6 +160,10 @@ void WinTheme::initialize(HWND frame)
 {
     bar = CreateSolidBrush(rgb(theme::chrome));
     popup = CreateSolidBrush(rgb(theme::panel));
+    // An empty popup has no final MENUITEM to terminate it in a MENU resource.
+    const HMENU face = CreatePopupMenu();
+    if (face && !AppendMenuW(GetMenu(frame), MF_POPUP, reinterpret_cast<UINT_PTR>(face), L"F&ace"))
+        DestroyMenu(face);
     registerMenu(GetMenu(frame), true);
     modelMenu = CreatePopupMenu();
     folderMenu = CreatePopupMenu();

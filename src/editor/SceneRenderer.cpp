@@ -81,18 +81,14 @@ void billboard(const tykal::Light& light, const Projection& view, int index, int
     }
 }
 
-// Draw only visible components. Reuse the picking buffer for component IDs.
-void editOverlay(const EditMode& edit, const Scene& scene, const Projection& view, float axisWidth,
+// Use the same clipping, depth test and picking for edit components and
+// for standalone edges left behind by deleting faces in Object Mode.
+void meshOverlay(const EditMode* editing, const Scene& scene, const Projection& view, float axisWidth,
                  int width, int height, Uint32* pixels, int stride, const std::vector<double>& depths,
                  std::vector<int>& hits)
 {
     constexpr Uint32 amber = 0xffffb535u, dark = 0xff25242bu, white = 0xffe9edf6u;
     const double scale = axisWidth / 3.0;
-    std::vector<Vec3> points;
-    points.reserve(edit.vertices.size());
-    for (size_t i = 0; i < edit.vertices.size(); ++i)
-        points.push_back(view.toView(edit.world(scene, int(i))));
-
     const auto mark = [&](Vec2 p, double depth, double radius, Uint32 color, int id) {
         if (!(p.x >= -radius && p.x < width + radius && p.y >= -radius && p.y < height + radius)) return;
         const int left = std::max(0, int(p.x - radius)), right = std::min(width - 1, int(p.x + radius));
@@ -108,10 +104,8 @@ void editOverlay(const EditMode& edit, const Scene& scene, const Projection& vie
         }
     };
 
-    for (size_t i = 0; i < edit.edges.size(); ++i) {
-        const auto edge = edit.edges[i];
-        auto a = points[edge.a], b = points[edge.b];
-        if (a.z < Projection::nearPlane && b.z < Projection::nearPlane) continue;
+    const auto stroke = [&](Vec3 a, Vec3 b, double radius, Uint32 ink, int id) {
+        if (a.z < Projection::nearPlane && b.z < Projection::nearPlane) return;
         if (a.z < Projection::nearPlane) std::swap(a, b);
         if (b.z < Projection::nearPlane) b = lerp(a, b, (Projection::nearPlane - a.z) / (b.z - a.z));
         const auto start = view.screen(a), span = view.screen(b) - start;
@@ -124,18 +118,49 @@ void editOverlay(const EditMode& edit, const Scene& scene, const Projection& vie
             high = std::min(high, std::max(first, last));
             return low <= high;
         };
-        if (!clip(start.x, span.x, width) || !clip(start.y, span.y, height)) continue;
+        if (!clip(start.x, span.x, width) || !clip(start.y, span.y, height)) return;
         const double lengthPixels = length(span) * (high - low);
-        if (!std::isfinite(lengthPixels)) continue;
+        if (!std::isfinite(lengthPixels)) return;
         const int steps = std::max(1, int(std::ceil(std::min(lengthPixels, double(width + height)))));
-        const bool selectable = edit.kind == Component::Edge;
-        const bool selected = selectable && edit.selection.contains(int(i));
         for (int k = 0; k <= steps; ++k) {
             const double t = low + (high - low) * k / steps;
-            mark(start + span * t, (1 - t) / a.z + t / b.z,
-                 (selected ? 2.5 : selectable ? 1.6 : 0.9) * scale,
-                 selected ? amber : dark, selectable ? int(i) : -1);
+            mark(start + span * t, (1 - t) / a.z + t / b.z, radius, ink, id);
         }
+    };
+    if (!editing) {
+        for (int object = 0; object < scene.firstLight(); ++object) {
+            const auto& state = scene.meshState(object);
+            if (!state.custom || !scene.positions(object)) continue;
+            const auto& mesh = *state.custom;
+            if (mesh.looseEdges.empty() && !mesh.triangles.empty()) continue;
+            const auto& pose = *scene.pose(object);
+            const Transform basis(pose.position, pose.rotationDegrees, pose.scale, pose.shear);
+            const auto point = [&](size_t i) {
+                const auto found = state.edits.find(i);
+                return view.toView(basis.point(found == state.edits.end() ? mesh.positions[i] : found->second));
+            };
+            for (const auto& edge : mesh.looseEdges)
+                stroke(point(edge[0]), point(edge[1]), 1.5 * scale, white, object);
+            if (mesh.triangles.empty()) {
+                for (size_t i = 0; i < mesh.positions.size(); ++i) {
+                    const auto v = point(i);
+                    if (v.z >= Projection::nearPlane) mark(view.screen(v), 1 / v.z, 3 * scale, white, object);
+                }
+            }
+        }
+        return;
+    }
+    const auto& edit = *editing;
+    std::vector<Vec3> points;
+    points.reserve(edit.vertices.size());
+    for (size_t i = 0; i < edit.vertices.size(); ++i)
+        points.push_back(view.toView(edit.world(scene, int(i))));
+    for (size_t i = 0; i < edit.edges.size(); ++i) {
+        const auto edge = edit.edges[i];
+        const bool selectable = edit.kind == Component::Edge;
+        const bool selected = selectable && edit.selection.contains(int(i));
+        stroke(points[edge.a], points[edge.b], (selected ? 2.5 : selectable ? 1.6 : 0.9) * scale,
+               selected ? amber : dark, selectable ? int(i) : -1);
     }
     if (edit.kind != Component::Vertex) return;
     for (size_t i = 0; i < points.size(); ++i) {
@@ -257,9 +282,8 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         for (const auto& object : scene.geometry()) {
             drawObject(index++, object.primitive.transform, object.primitive.custom ? *object.primitive.custom : object.surface);
         }
-        if (edit) {
-            editOverlay(*edit, scene, view, axisWidth, width, height, pixels, stride, depths, owners);
-        } else {
+        meshOverlay(edit, scene, view, axisWidth, width, height, pixels, stride, depths, owners);
+        if (!edit) {
             for (const auto& light : scene.lights()) {
                 billboard(light, view, index++, std::max(12, int(axisWidth * 5)), width, height,
                           pixels, stride, owners.data());

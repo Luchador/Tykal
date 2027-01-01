@@ -39,7 +39,7 @@ void validate(const Level& level)
         }
         const auto& surface = *state.custom;
         const auto count = surface.positions.size();
-        if (!count || count > INT32_MAX || surface.triangles.empty())
+        if (count > INT32_MAX || surface.looseEdges.size() > INT32_MAX)
             throw std::runtime_error("Invalid custom surface.");
         for (const auto& p : surface.positions)
             if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
@@ -53,6 +53,10 @@ void validate(const Level& level)
         for (const auto& triangle : surface.triangles)
             for (int index : triangle)
                 if (index < 0 || size_t(index) >= count) throw std::runtime_error("Invalid surface index.");
+        for (const auto& edge : surface.looseEdges) {
+            if (edge[0] == edge[1] || size_t(edge[0]) >= count || size_t(edge[1]) >= count)
+                throw std::runtime_error("Invalid loose edge.");
+        }
         checkEdits(state.edits, count);
     };
     for (const auto& model : level.models) checkMesh(model, UINT32_MAX);
@@ -123,7 +127,7 @@ Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
     if (!(input >> std::setw(32) >> magic >> version) || magic != "TYKAL_LEVEL") {
         throw std::runtime_error("This is not a Tykal level.");
     }
-    if (version < 1 || version > 9) throw std::runtime_error("Unsupported level format version.");
+    if (version < 1 || version > 10) throw std::runtime_error("Unsupported level format version.");
 
     Level result{};
     auto& eye = result.editorEye;
@@ -249,6 +253,18 @@ Level parseLevel(std::istream& input, std::vector<ModelToken>* tokens)
                     mesh->triangles.push_back(tri);
                 }
             }
+            if (version >= 10) {
+                size_t edges;
+                if (!(input >> std::setw(32) >> tag >> edges) || tag != "edges" || edges > INT32_MAX)
+                    throw std::runtime_error("Invalid loose edge count.");
+                for (size_t j = 0; j < edges; ++j) {
+                    std::array<int, 2> edge{};
+                    if (!(input >> edge[0] >> edge[1])) throw std::runtime_error("Missing loose edge.");
+                    mesh->looseEdges.push_back(edge);
+                }
+            } else if (mesh->positions.empty() || mesh->triangles.empty()) {
+                throw std::runtime_error("Empty version 9 surface.");
+            }
             slot = std::move(mesh);
         }
     }
@@ -312,14 +328,20 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
         for (const auto& m : level.models) editCount += m.edits.size();
         for (const auto& p : level.geometry) editCount += p.edits.size();
         size_t surfaceCount = 0;
-        for (const auto& m : level.models) if (m.custom) ++surfaceCount;
-        for (const auto& p : level.geometry) if (p.custom) ++surfaceCount;
+        bool storeEdges = false;
+        const auto inspect = [&](const MeshState& state) {
+            if (!state.custom) return;
+            ++surfaceCount;
+            if (!state.custom->looseEdges.empty() || state.custom->triangles.empty()) storeEdges = true;
+        };
+        for (const auto& m : level.models) inspect(m);
+        for (const auto& p : level.geometry) inspect(p);
         const bool lightSection = surfaceCount || editCount || !level.lights.empty();
         const bool shear = lightSection || !level.geometry.empty() || std::any_of(level.models.begin(), level.models.end(), [](const auto& m) {
             return m.shear.x != 0 || m.shear.y != 0 || m.shear.z != 0;
         });
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "TYKAL_LEVEL " << (surfaceCount ? 9 : editCount ? 8 : lightSection ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
+            << "TYKAL_LEVEL " << (storeEdges ? 10 : surfaceCount ? 9 : editCount ? 8 : lightSection ? 7 : !level.geometry.empty() ? 6 : shear ? 4 : 3) << "\neditor_camera " << level.editorEye.x << ' ' << level.editorEye.y
             << ' ' << level.editorEye.z << ' ' << level.editorYaw << ' ' << level.editorPitch << '\n';
         out << "models " << level.models.size() << '\n';
         for (const auto& model : level.models) {
@@ -383,6 +405,10 @@ void writeLevel(const fs::path& file, const Level& level, SaveMode mode)
                         out << ' ' << t[0] << ' ' << t[1] << ' ' << t[2];
                     }
                     out << '\n';
+                }
+                if (storeEdges) {
+                    out << "edges " << mesh.looseEdges.size() << '\n';
+                    for (const auto& edge : mesh.looseEdges) out << edge[0] << ' ' << edge[1] << '\n';
                 }
             };
             for (const auto& m : level.models) writeSurface(m);

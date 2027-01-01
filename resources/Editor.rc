@@ -20,6 +20,14 @@ BEGIN
     BEGIN
         MENUITEM "&Zoom to Selected\tZ", IDM_VIEW_ZOOM_SELECTED
     END
+    POPUP "Verte&x"
+    BEGIN
+        MENUITEM "&Fill Face\tF", IDM_VERTEX_FILL
+    END
+    POPUP "E&dge"
+    BEGIN
+        MENUITEM "&Fill Face\tF", IDM_EDGE_FILL
+    END
 END
 
 IDR_SHORTCUTS ACCELERATORS

@@ -99,6 +99,17 @@ For example, create a cube, press **Tab**, press **3**, select the top face and 
 
 Generated geometry keeps its quad faces and round caps. GLBs expose triangle faces and group corners at identical source positions within each placement. Edits are saved in the level, leaving the source GLB and other placements unchanged. Keep the original vertex ordering when replacing a GLB. Lights, missing models and objects with zero scale are skipped.
 
+### Deleting components and filling faces
+
+In Edit Mode, **Delete** removes the selected components. Deleting a vertex also removes its incident edges and faces. Deleting an edge removes the faces that use it. Deleting a face leaves its boundary edges and vertices available for reuse. Even if you delete every vertex, the object stays in the Scene Outliner. Use Object Mode to delete the object itself.
+
+To close a hole, select components on one object and press **F**.
+
+- **Vertex (1) → Fill Face** needs at least three vertices. If existing edges do not define a single path around the perimeter, Shift+click the vertices in perimeter order.
+- **Edge (2) → Fill Face** accepts a closed loop, an open chain of two or more edges, or two opposite edges. An open chain closes automatically.
+
+The editor switches to Face mode and selects the new face. The **Face** menu is reserved for future tools. **Ctrl+Z** undoes each Delete or Fill Face operation and restores the prior selection. **Ctrl+Y** redoes it.
+
 ### Extruding edges and faces
 
 In Edit Mode, choose **Edge (2)** or **Face (3)**, select the components and press **W**. Hold **Shift** as you start dragging a translation arrow. Edges extend into connected quads. Faces move out as a region, with new walls only around its boundary. The new rim or cap stays selected for another extrusion. A closed selection with no boundary cannot be extruded.
@@ -175,11 +186,11 @@ The editor starts with an untitled view. Source levels live in `assets/levels` a
 
 The title bar shows the current filename. An asterisk marks an unsaved view. Before creating or opening another level or closing the editor, choose **Yes** to save, **No** to discard changes or **Cancel** to stay in the current view.
 
-Levels with extrusions use **version 9**. Each extruded placement stores its own surface with vertex positions, triangles and face groups. The original GLB stays unchanged and must still be available. Older editors cannot open version 9.
+Levels with custom surfaces use **version 9**, or **version 10** if any surface has loose edges or no triangles. Each edited placement stores its own surface with vertex positions, triangles and face groups. The original GLB stays unchanged and must still be available. Older editors cannot open versions newer than they support.
 
 Levels with vertex edits and no extrusions use **version 8**. The vertices section stores only changed local coordinates by object and vertex index. Older editors cannot open version 8. Without vertex edits, levels with lights use **version 7**. The lights section stores each type, position, rotation, RGB color and intensity. Unedited shapes without lights use **version 6**. Each shape stores its centre, dimensions, subdivisions, rotation, scale and shear. Loading a version 5 file converts each original footprint to a centre without moving the shape. Save a backup before resaving if you need to open the file in an older editor.
 
-To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 9. Levels without geometry, lights or vertex edits use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
+To test, create a level, move the camera, save, and open a different level. Reopening the first level restores its camera. The editor opens versions 1 through 10. Levels without geometry, lights or vertex edits use version 3 or 4. Stretching a rotated model along a world axis can produce shear. Version 4 preserves shear and appends XY, XZ and YZ shear values to each model record. Older editors cannot read version 4. Older placements start with zero rotation and scale (1, 1, 1). The camera record stores X, Y, Z in metres followed by yaw and pitch in radians. A model count and one record per placement follow. Each record stores the path relative to `assets/models` followed by three XYZ groups for position in metres, rotation in degrees and scale.
 
 ```text
 TYKAL_LEVEL 3
