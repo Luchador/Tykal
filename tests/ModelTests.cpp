@@ -23,7 +23,7 @@ void check(bool condition, const char* message)
     if (!condition) throw std::runtime_error(message);
 }
 
-void writeTriangle(const fs::path& path)
+void writeTriangle(const fs::path& path, bool mirrored = false)
 {
     std::string json = R"({
         "asset":{"version":"2.0"},
@@ -35,6 +35,7 @@ void writeTriangle(const fs::path& path)
         "nodes":[{"children":[1],"translation":[0,2,0]},{"mesh":0,"translation":[1,0,3]}],
         "scenes":[{"nodes":[0]}],"scene":0
     })";
+    if (mirrored) json.insert(json.find(R"("children")"), R"("scale":[-1,1,1],)");
     while (json.size() % 4) json += ' ';
     const auto size = static_cast<uint32_t>(json.size());
     const uint32_t header[] = {0x46546c67, 2, 28 + size + 36, size, 0x4e4f534a};
@@ -841,6 +842,19 @@ void test(const fs::path& root)
     const auto image = editor::renderThumbnail(model, 96);
     check(image.size() == 96 * 96 && std::count_if(image.begin(), image.end(),
           [](uint32_t pixel) { return (pixel & 255) > 80; }) > 100, "Empty preview");
+
+    auto reversed = model;
+    std::swap(reversed.triangles[0][0], reversed.triangles[0][1]);
+    const auto back = editor::renderThumbnail(reversed, 96);
+    check(std::none_of(back.begin(), back.end(), [](uint32_t pixel) { return (pixel & 255) > 80; }),
+          "Backface visible in preview");
+    const auto reflected = root / "Reflected.glb";
+    writeTriangle(reflected, true);
+    const auto reflectedModel = tykal::readModel(reflected);
+    const auto [ia, ib, ic] = reflectedModel.triangles.front();
+    const auto& points = reflectedModel.positions;
+    check(editor::frontNormal(points[ia], points[ib], points[ic], {0, 0, 1}).has_value(),
+          "Mirrored parent reversed GLB front face");
 }
 
 int main()

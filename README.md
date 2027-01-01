@@ -208,6 +208,8 @@ The editor uses a dark theme by default. Use the named colors in [Theme.h](src/e
 
 ## Editor viewport
 
+The viewport and model thumbnails use backface culling for all surfaces. Only the front of a triangle is visible and pickable. Planes and circles face up (+Y) when created. Looking up from underneath lets you see and select objects above them. Edit Mode keeps vertex and edge overlays available from either side. Mirrored objects retain their outward-facing surfaces.
+
 The camera starts facing the world origin. Three lines extend **0.5 metres** from the origin along positive X (red), Y (green) and Z (blue). Y is up. The lines stay in the world, so they can move off screen as you fly around.
 
 Click the viewport to return keyboard focus after using a side panel.

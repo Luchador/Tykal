@@ -32,6 +32,10 @@ void appendMesh(Model& model, const cgltf_node& node)
 {
     cgltf_float m[16];
     cgltf_node_transform_world(&node, m);
+    // Node transforms are baked into positions. Preserve outward winding
+    // when the node or one of its parents reflects the mesh.
+    const math::Vec3 x{m[0], m[1], m[2]}, y{m[4], m[5], m[6]}, z{m[8], m[9], m[10]};
+    const bool mirrored = dot(x, cross(y, z)) < 0;
     for (size_t i = 0; i < node.mesh->primitives_count; ++i) {
         const auto& part = node.mesh->primitives[i];
         if (part.type != cgltf_primitive_type_triangles &&
@@ -70,6 +74,7 @@ void appendMesh(Model& model, const cgltf_node& node)
             auto a = index(part.type == cgltf_primitive_type_triangle_fan ? 0 : j - 2);
             auto b = index(j - 1);
             if (part.type == cgltf_primitive_type_triangle_strip && j % 2) std::swap(a, b);
+            if (mirrored) std::swap(a, b);
             model.triangles.push_back({a, b, index(j)});
         }
     }

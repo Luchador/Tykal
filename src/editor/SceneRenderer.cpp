@@ -236,7 +236,7 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
         }
         const Lighting lighting(scene.lights());
         // Models and generated surfaces share transforms, depth and picking.
-        const auto drawSurface = [&](int index, const auto& positions, const auto& triangles) {
+        const auto drawSurface = [&](int index, const auto& positions, const auto& triangles, bool mirrored) {
             vertices.resize(positions.size());
             for (size_t i = 0; i < positions.size(); ++i) vertices[i] = view.toView(positions[i]);
             const std::vector<int>* faces = nullptr;
@@ -248,12 +248,13 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             for (const auto& [a, b, c] : triangles) {
                 const int id = faces ? (*faces)[triangle] : edit ? -1 : index;
                 ++triangle;
+                const auto normal = frontNormal(positions[a], positions[b], positions[c],
+                                                view.eye - positions[a], mirrored);
+                if (!normal) continue;
                 Vec3 poly[4];
                 const int count = clipNear(vertices[a], vertices[b], vertices[c], poly);
                 if (count < 3) continue;
-                Vec3 normal = normalized(cross(positions[b] - positions[a], positions[c] - positions[a]));
-                if (dot(normal, view.eye - positions[a]) < 0) normal = -normal;
-                auto color = lighting.shade(normal);
+                auto color = lighting.shade(*normal);
                 if (faces && edit->selection.contains(id)) color = color * 0.4 + Vec3{153, 98, 19};
                 RasterPoint points[4];
                 for (int i = 0; i < count; ++i) points[i] = {view.screen(poly[i]), 1.0 / poly[i].z};
@@ -269,7 +270,9 @@ bool SceneRenderer::draw(SDL_Renderer* renderer, const Camera& camera, const Sce
             for (size_t i = 0; i < world.size(); ++i) world[i] = transform.point(mesh.positions[i]);
             for (const auto& [vertex, value] : scene.edits(index))
                 if (vertex < world.size()) world[vertex] = transform.point(value);
-            drawSurface(index, world, mesh.triangles);
+            // A reflection reverses winding but preserves the outside of the mesh.
+            const bool mirrored = dot(transform.x, cross(transform.y, transform.z)) < 0;
+            drawSurface(index, world, mesh.triangles, mirrored);
         };
         int index = 0;
         for (const auto& instance : scene.instances()) {

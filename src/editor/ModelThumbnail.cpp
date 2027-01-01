@@ -41,9 +41,9 @@ std::vector<std::uint32_t> renderThumbnail(const tykal::Model& model, int size)
     for (const auto& triangle : model.triangles) {
         const auto [a, b, c] = triangle;
         const auto& p = model.positions;
-        auto normal = normalized(cross(p[b] - p[a], p[c] - p[a]));
-        if (dot(normal, view) < 0) normal = -normal;
-        const double light = 0.37 + 0.56 * std::max(0.0, dot(normal, key)) + 0.06 * dot(normal, view);
+        const auto normal = frontNormal(p[a], p[b], p[c], view);
+        if (!normal) continue;
+        const double light = 0.37 + 0.56 * std::max(0.0, dot(*normal, key)) + 0.06 * dot(*normal, view);
         rasterize(points[a], points[b], points[c], light, side, side, depths, shades.data(), side);
     }
 

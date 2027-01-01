@@ -2,11 +2,24 @@
 
 #include "math/Vector.h"
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace editor
 {
 using tykal::math::Vec2;
+
+// Use the unnormalized area vector to reject backfaces and degenerate
+// triangles before clipping, lighting or writing depth and selection IDs.
+inline std::optional<tykal::math::Vec3> frontNormal(tykal::math::Vec3 a, tykal::math::Vec3 b,
+                                                    tykal::math::Vec3 c, tykal::math::Vec3 toEye,
+                                                    bool mirrored = false)
+{
+    const auto area = cross(b - a, c - a);
+    const auto outward = mirrored ? -area : area;
+    if (dot(outward, toEye) <= 0) return std::nullopt;
+    return normalized(outward);
+}
 
 // Larger depth wins. Perspective views interpolate reciprocal camera-space Z.
 struct RasterPoint
